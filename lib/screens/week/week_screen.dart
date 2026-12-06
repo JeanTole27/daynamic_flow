@@ -8,10 +8,19 @@ import '../../widgets/app_card.dart';
 import '../../widgets/avatar.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/section_label.dart';
+import '../../widgets/week_calendar.dart';
 import '../shift/new_shift_sheet.dart';
+import 'team_week_grid.dart';
 
-class WeekScreen extends StatelessWidget {
+class WeekScreen extends StatefulWidget {
   const WeekScreen({super.key});
+
+  @override
+  State<WeekScreen> createState() => _WeekScreenState();
+}
+
+class _WeekScreenState extends State<WeekScreen> {
+  bool _calendar = true;
 
   @override
   Widget build(BuildContext context) {
@@ -65,11 +74,44 @@ class WeekScreen extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 13),
-            for (final day in app.week) ...[
-              _WeekDayRow(day: day),
-              const SizedBox(height: 7),
-            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                ViewToggle(
+                  labels: [t['viewDays'], t['viewCalendar']],
+                  selected: _calendar ? 1 : 0,
+                  onChanged: (i) => setState(() => _calendar = i == 1),
+                ),
+                const Spacer(),
+                if (app.onBreakCount > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFBEBCB),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      t.fmt('nOnBreak', {'n': app.onBreakCount}),
+                      style: AppTextStyles.mono(
+                        size: 10.5,
+                        weight: FontWeight.w700,
+                        color: const Color(0xFF7A4A00),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_calendar)
+              const TeamWeekGrid()
+            else
+              for (final day in app.week) ...[
+                _WeekDayRow(day: day),
+                const SizedBox(height: 7),
+              ],
             const SizedBox(height: 8),
             SecondaryButton(
               label: t['duplicateWeek'],

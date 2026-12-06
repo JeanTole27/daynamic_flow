@@ -165,7 +165,30 @@ TimeEntry _entry(Map<String, dynamic> r) => TimeEntry(
   clockInAt: _date(r['clock_in_at']),
   clockOutAt: _dateOrNull(r['clock_out_at']),
   clockOutOutside: r['clock_out_outside'] as bool? ?? false,
+  // Columnas de 20261206000000_breaks_early_review.sql.
+  breakStartedAt: _dateOrNull(r['break_started_at']),
+  breakTaken: Duration(seconds: (r['break_seconds'] as num?)?.toInt() ?? 0),
+  breakUsed: r['break_taken'] as bool? ?? false,
+  early: EarlyStatus.parse(r['early_status'] as String?),
+  countedFrom: _dateOrNull(r['counted_from']),
 );
+
+/// Desde cuándo cuenta un fichaje en los reportes (igual que period_hours).
+DateTime? _reportCountFrom(Map<String, dynamic> r) {
+  if (r['early_status'] == 'pending') {
+    return switch (r['shift']) {
+      {'starts_at': final Object start} => _date(start),
+      _ => null,
+    };
+  }
+  return _dateOrNull(r['counted_from']);
+}
+
+Duration _reportBreak(Map<String, dynamic> r) {
+  final closed = Duration(seconds: (r['break_seconds'] as num?)?.toInt() ?? 0);
+  final running = _dateOrNull(r['break_started_at']);
+  return running == null ? closed : closed + DateTime.now().difference(running);
+}
 
 // -----------------------------------------------------------------------
 // Auth
@@ -721,6 +744,40 @@ class _SupabaseClock implements TimeClockService {
   });
 
   @override
+  Future<TimeEntry> startBreak() => guard(() async {
+    final row = await ctx.client.rpc('start_break');
+    return _entry(row as Map<String, dynamic>);
+  });
+
+  @override
+  Future<TimeEntry> endBreak() => guard(() async {
+    final row = await ctx.client.rpc('end_break');
+    return _entry(row as Map<String, dynamic>);
+  });
+
+  @override
+  Future<void> reportBreakOverrun() => guard(() async {
+    await ctx.client.rpc('report_break_overrun');
+  });
+
+  @override
+  Future<TimeEntry> reviewEarlyEntry({
+    required String entryId,
+    required EarlyStatus decision,
+    DateTime? countedFrom,
+  }) => guard(() async {
+    final row = await ctx.client.rpc(
+      'review_early_entry',
+      params: {
+        'p_entry_id': entryId,
+        'p_decision': decision.name,
+        'p_counted_from': countedFrom == null ? null : _iso(countedFrom),
+      },
+    );
+    return _entry(row as Map<String, dynamic>);
+  });
+
+  @override
   Future<List<WorkPhoto>> fetchWorkPhotos(String timeEntryId) =>
       guard(() async {
         final rows = await ctx.client
@@ -971,7 +1028,9 @@ class _SupabaseReports implements ReportsService {
             .from('time_entries')
             .select(
               'id, employee_id, site_id, clock_in_at, clock_out_at, '
-              'clock_out_outside, correction_note, work_photos(count)',
+              'clock_out_outside, correction_note, work_photos(count), '
+              'break_seconds, break_started_at, early_status, counted_from, '
+              'shift:shifts(starts_at)',
             )
             .lt('clock_in_at', _iso(to))
             .or('clock_out_at.is.null,clock_out_at.gt.${_iso(from)}')
@@ -990,6 +1049,9 @@ class _SupabaseReports implements ReportsService {
                 [{'count': final num n}, ...] => n.toInt(),
                 _ => 0,
               },
+              countFrom: _reportCountFrom(r),
+              breakTime: _reportBreak(r),
+              earlyPending: r['early_status'] == 'pending',
             ),
         ];
       });

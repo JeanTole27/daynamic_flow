@@ -488,4 +488,99 @@ void main() {
       expect(app.isSoleManager, isFalse);
     });
   });
+
+  group('Break y entrada anticipada', () {
+    // Lunes 7 sep 2026 a las 08:18; Ana (e0) tiene turno de 09:00 a 17:00.
+    late DateTime clock;
+    AppState employeeApp() {
+      clock = DateTime(2026, 9, 7, 8, 18);
+      return AppState(now: () => clock)..loginAs(UserRole.employee);
+    }
+
+    test('fichar antes del turno queda pendiente y avisa al gerente', () {
+      final app = employeeApp();
+      app.clockToggle();
+      final entry = app.currentEntry!;
+      expect(entry.early, EarlyStatus.pending);
+      expect(app.earlyDuration(entry), const Duration(minutes: 42));
+
+      clock = DateTime(2026, 9, 7, 10, 0);
+      // 42 min por aprobar; cuenta solo desde las 09:00.
+      expect(app.pendingDuration(entry), const Duration(minutes: 42));
+      expect(app.countedDuration(entry), const Duration(hours: 1));
+
+      app.switchRole();
+      expect(app.role, UserRole.manager);
+      expect(app.earlyPendingEntries.map((e) => e.id), [entry.id]);
+      expect(app.notifs.first.textEs, contains('42 min antes'));
+    });
+
+    test('el gerente aprueba, mantiene o ajusta las horas', () async {
+      final app = employeeApp();
+      app.clockToggle();
+      final entry = app.currentEntry!;
+      clock = DateTime(2026, 9, 7, 10, 0);
+      app.switchRole();
+
+      final ok = await app.reviewEarlyEntry(entry.id, EarlyStatus.approved);
+      expect(ok, isTrue);
+      expect(entry.early, EarlyStatus.approved);
+      expect(app.countedDuration(entry), const Duration(hours: 1, minutes: 42));
+      expect(app.earlyPendingEntries, isEmpty);
+
+      // La persona ve el aviso al volver a su rol, y sigue fichada.
+      app.switchRole();
+      expect(app.currentEntry?.id, entry.id);
+      expect(app.notifs.first.textEs, contains('aprobó'));
+    });
+
+    test('ajustar fuera de la entrada o del turno se rechaza', () async {
+      final app = employeeApp();
+      app.clockToggle();
+      final entry = app.currentEntry!;
+      app.switchRole();
+      final bad = await app.reviewEarlyEntry(
+        entry.id,
+        EarlyStatus.adjusted,
+        countedFrom: DateTime(2026, 9, 7, 9, 30),
+      );
+      expect(bad, isFalse);
+      final good = await app.reviewEarlyEntry(
+        entry.id,
+        EarlyStatus.adjusted,
+        countedFrom: DateTime(2026, 9, 7, 8, 30),
+      );
+      expect(good, isTrue);
+      expect(app.countStart(entry), DateTime(2026, 9, 7, 8, 30));
+    });
+
+    test('break de 30 min: uno por turno, avisa y no cuenta', () async {
+      final app = employeeApp();
+      clock = DateTime(2026, 9, 7, 9, 0);
+      app.clockToggle();
+      expect(app.currentEntry!.early, EarlyStatus.none);
+      expect(app.canStartBreak, isTrue);
+
+      clock = DateTime(2026, 9, 7, 12, 0);
+      await app.startBreak();
+      expect(app.onBreak, isTrue);
+
+      clock = DateTime(2026, 9, 7, 12, 26);
+      expect(app.breakRemaining, const Duration(minutes: 4));
+      app.switchRole();
+      app.switchRole();
+      // Al volver se revisa el break: ya avisó que quedan 5 min.
+      expect(app.notifs.first.textEs, contains('Quedan 5 min'));
+
+      clock = DateTime(2026, 9, 7, 12, 30);
+      await app.endBreak();
+      expect(app.onBreak, isFalse);
+      expect(app.canStartBreak, isFalse);
+
+      clock = DateTime(2026, 9, 7, 13, 0);
+      // 4 h fichadas menos 30 min de break.
+      expect(app.elapsed, const Duration(hours: 3, minutes: 30));
+      expect(app.weekCountedFor(app.me.id), const Duration(hours: 3, minutes: 30));
+    });
+  });
 }

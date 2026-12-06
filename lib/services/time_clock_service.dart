@@ -29,6 +29,25 @@ abstract class TimeClockService {
     required String note,
   });
 
+  /// Empieza el break (uno por fichaje) del fichaje abierto.
+  Future<TimeEntry> startBreak();
+
+  /// Termina el break en curso.
+  Future<TimeEntry> endBreak();
+
+  /// El break pasó del tiempo: el servidor lo comprueba y avisa a los
+  /// gerentes una sola vez.
+  Future<void> reportBreakOverrun();
+
+  /// El gerente decide desde cuándo cuenta una entrada anticipada:
+  /// [EarlyStatus.approved], [EarlyStatus.kept] o [EarlyStatus.adjusted]
+  /// con [countedFrom].
+  Future<TimeEntry> reviewEarlyEntry({
+    required String entryId,
+    required EarlyStatus decision,
+    DateTime? countedFrom,
+  });
+
   /// Sube una foto de evidencia al fichaje abierto.
   Future<WorkPhoto> uploadWorkPhoto({
     required String timeEntryId,

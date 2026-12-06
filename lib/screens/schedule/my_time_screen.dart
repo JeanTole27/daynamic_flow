@@ -10,6 +10,7 @@ import '../../widgets/avatar.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chip_button.dart';
 import '../../widgets/lime_switch.dart';
+import '../../widgets/week_calendar.dart';
 
 enum _Sub { mine, avail, swaps }
 
@@ -76,8 +77,15 @@ class _MyTimeScreenState extends State<MyTimeScreen> {
   }
 }
 
-class _MineTab extends StatelessWidget {
+class _MineTab extends StatefulWidget {
   const _MineTab();
+
+  @override
+  State<_MineTab> createState() => _MineTabState();
+}
+
+class _MineTabState extends State<_MineTab> {
+  bool _calendar = true;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +96,26 @@ class _MineTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                app.weekRangeLabel,
+                style: AppTextStyles.sans(size: 17, weight: FontWeight.w700),
+              ),
+            ),
+            ViewToggle(
+              labels: [t['viewList'], t['viewWeek']],
+              selected: _calendar ? 1 : 0,
+              onChanged: (i) => setState(() => _calendar = i == 1),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_calendar) ...[
+          const MyWeekCalendar(),
+          const SizedBox(height: 14),
+        ] else
         for (var i = 0; i < 7; i++) ...[
           _MineRow(
             dd: days[i].toUpperCase(),

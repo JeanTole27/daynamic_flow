@@ -8,6 +8,8 @@ import '../../widgets/app_card.dart';
 import '../../widgets/avatar.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/section_label.dart';
+import '../../i18n/formatters.dart';
+import '../live/early_review_sheet.dart';
 import '../live/live_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../shell/app_shell.dart';
@@ -21,6 +23,8 @@ class ManagerHomeScreen extends StatelessWidget {
     final app = AppScope.of(context);
     final t = app.strings;
     final pending = app.pendingRequests;
+    final early = app.earlyPendingEntries;
+    final onBreak = app.onBreakEntries;
 
     return Scaffold(
       body: SafeArea(
@@ -80,6 +84,24 @@ class ManagerHomeScreen extends StatelessWidget {
                     onTap: () => AppShell.maybeOf(context)?.goToTab(1),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _StatCard(
+                    background: onBreak.isEmpty
+                        ? AppColors.card
+                        : const Color(0xFFFBEBCB),
+                    border: onBreak.isEmpty ? AppColors.border : null,
+                    valueColor: onBreak.isEmpty
+                        ? AppColors.text
+                        : const Color(0xFF7A4A00),
+                    value: '${onBreak.length}',
+                    label: t['onBreakNow'],
+                    labelColor: AppColors.muted,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LiveScreen()),
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 18),
@@ -88,7 +110,7 @@ class ManagerHomeScreen extends StatelessWidget {
               children: [
                 SectionLabel(t['requests']),
                 Text(
-                  '${pending.length}',
+                  '${pending.length + early.length}',
                   style: AppTextStyles.mono(
                     size: 10.5,
                     color: AppColors.primaryText,
@@ -97,7 +119,11 @@ class ManagerHomeScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 9),
-            if (pending.isEmpty)
+            for (final e in early) ...[
+              _EarlyCard(entry: e),
+              const SizedBox(height: 9),
+            ],
+            if (pending.isEmpty && early.isEmpty)
               Container(
                 padding: const EdgeInsets.all(26),
                 decoration: BoxDecoration(
@@ -287,6 +313,71 @@ class _RequestCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Alguien fichó antes de su turno: el gerente decide qué horas cuentan.
+class _EarlyCard extends StatelessWidget {
+  const _EarlyCard({required this.entry});
+
+  final TimeEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final t = app.strings;
+    final emp = app.employeeById(entry.employeeId);
+
+    return AppCard(
+      radius: 20,
+      color: const Color(0xFFFFF7E8),
+      borderColor: const Color(0x66C27A00),
+      padding: const EdgeInsets.all(15),
+      child: Row(
+        children: [
+          InitialsAvatar(initials: emp.initials, paletteIndex: emp.avatarIndex),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t.fmt('earlyCardTitle', {
+                    'name': emp.firstName,
+                    'n': app.earlyDuration(entry).inMinutes,
+                  }),
+                  style: AppTextStyles.sans(
+                    size: 14.5,
+                    weight: FontWeight.w600,
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  t.fmt('earlyCardSub', {
+                    'in': Fmt.time(entry.clockInAt),
+                    'start': Fmt.time(app.countStart(entry)),
+                  }),
+                  style: AppTextStyles.mono(
+                    size: 11.5,
+                    color: const Color(0xFF7A4A00),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 96,
+            child: PrimaryButton(
+              label: t['review'],
+              dense: true,
+              onPressed: () => showEarlyReviewSheet(context, entry),
+            ),
           ),
         ],
       ),
