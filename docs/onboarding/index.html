@@ -165,8 +165,8 @@ table.rules { width: 100%; border-collapse: collapse; font-size: 14.5px; min-wid
     <h1>Así funciona la app, <em>paso a paso</em></h1>
     <p class="lede">El gerente registra su empresa, crea sus sitios y turnos, e invita al equipo. Cada empleado entra por esa invitación y ya queda dentro de la empresa correcta. Elige un rol y mira el recorrido con las pantallas reales.</p>
     <div class="roles" role="tablist" aria-label="Rol">
-      <button type="button" role="tab" id="tab-gerente" data-role="gerente" aria-selected="true">Gerente <span class="n">19 pasos</span></button>
-      <button type="button" role="tab" id="tab-empleado" data-role="empleado" aria-selected="false">Empleado <span class="n">14 pasos</span></button>
+      <button type="button" role="tab" id="tab-gerente" data-role="gerente" aria-selected="true">Gerente <span class="n">20 pasos</span></button>
+      <button type="button" role="tab" id="tab-empleado" data-role="empleado" aria-selected="false">Empleado <span class="n">16 pasos</span></button>
     </div>
   </header>
 
@@ -223,6 +223,8 @@ table.rules { width: 100%; border-collapse: collapse; font-size: 14.5px; min-wid
           <tr><td>Solicitudes y cambios</td><td><code>request_day_off()</code> y <code>notify_late()</code> (empleado), <code>resolve_request()</code>, <code>offer_shift()</code> y <code>claim_swap()</code> validan cada paso: fechas, duplicados y que el turno sea propio. El gerente confirma.</td><td>Notificación a los dos lados.</td></tr>
           <tr><td>Avisos de turnos</td><td>Un trigger en la tabla de turnos avisa siempre que alguien recibe, pierde o ve cambiado un turno, venga de donde venga.</td><td>“Te asignaron un turno el 01/11 09:00”.</td></tr>
           <tr><td>Contraseñas</td><td>Recuperación con enlace al correo; la contraseña nueva se pide antes de entrar.</td><td>No revela si un correo tiene cuenta.</td></tr>
+          <tr><td>Break</td><td><code>start_break()</code> y <code>end_break()</code>: un break de 30 min por turno, solo con un fichaje abierto. Se descuenta de las horas; al marcar salida se cierra solo. Pasarse más de 2 min avisa al gerente.</td><td>Cuenta atrás, aviso a 5 min y al terminar.</td></tr>
+          <tr><td>Entrada anticipada</td><td>Un trigger marca como pendiente toda entrada más de 5 min antes del turno y avisa a los gerentes. <code>review_early_entry()</code> (solo el gerente) fija desde qué hora cuenta. Mientras esté pendiente, <code>period_hours</code> cuenta desde la hora del turno.</td><td>El empleado ve “Por aprobar”; el gerente, una tarjeta para revisar.</td></tr>
           <tr><td>Corregir fichajes</td><td><code>fix_time_entry()</code>: solo el gerente, con motivo, horas coherentes y máximo 24 h. Guarda quién y por qué.</td><td>El empleado recibe aviso; el fichaje queda marcado Corregido.</td></tr>
           <tr><td>Eliminar cuenta</td><td><code>delete-account</code> borra la cuenta; si es el único gerente, <code>purge_organization()</code> borra la empresa completa. Ningún usuario puede ejecutarla directamente.</td><td>Confirmación antes de borrar; no se puede deshacer.</td></tr>
           <tr><td>Desactivar</td><td>Un perfil o sitio inactivo pierde el acceso, pero el historial se conserva.</td><td>La persona no puede entrar; el sitio deja de aceptar fichajes.</td></tr>
@@ -232,7 +234,7 @@ table.rules { width: 100%; border-collapse: collapse; font-size: 14.5px; min-wid
     </div>
   </section>
 
-  <p class="foot">Las pantallas son capturas de la app en un emulador Android. El registro y la elección de rol vienen de la versión conectada a Supabase; el resto usa los datos de ejemplo del modo demo (Restaurante El Roble), así que nombres, horas y montos son de muestra.</p>
+  <p class="foot">Las pantallas son capturas de la app en un emulador Android. El registro y la elección de rol vienen de la versión conectada a Supabase; el resto usa los datos de ejemplo del modo demo (Restaurante El Roble), así que nombres, horas y montos son de muestra. Las pantallas de break, entrada anticipada, semana en calendario y resumen de horas son capturas de la versión web del modo demo.</p>
 </div>
 
 <script>
@@ -260,10 +262,10 @@ const STEPS = {
       do: "La lista muestra cada sitio con su radio. Toca uno para editarlo o desactivarlo.",
       path: ["Sitios"],
       behind: ["Un sitio desactivado deja de aceptar fichajes y turnos nuevos, pero conserva el historial."] },
-    { img: "m05_week", x: 33, y: 31.6, title: "Mira la semana",
-      do: "En Turnos ves la semana completa con la hora de cada turno. Los que están en rojo no tienen a nadie asignado.",
-      path: ["Turnos"],
-      behind: ["Los cambios llegan en tiempo real: si alguien toma un turno, la semana se actualiza sola."],
+    { img: "m05_week", x: 29.6, y: 25.9, title: "Mira la semana",
+      do: "En Turnos, la vista Calendario muestra a cada persona por día con su horario y el total de horas por día. La fila roja son turnos sin cubrir. Una celda ámbar marca horas por revisar o a alguien en break ahora; Días vuelve a la lista de siempre.",
+      path: ["Turnos", "Calendario"],
+      behind: ["Los cambios llegan en tiempo real: si alguien toma un turno, la semana se actualiza sola.", "Toca una celda para editar el turno o revisar sus horas, y un nombre para ver el resumen de esa persona."],
       tip: "<b>Duplicar semana anterior</b> copia la planificación de la semana pasada." },
     { img: "m06_newshift", x: 50, y: 93.4, title: "Asigna un turno",
       do: "Elige a la persona y el día. Toca Inicio y Fin para poner cualquier hora, o usa los atajos de 1, 2, 4 u 8 horas. Toca Asignar turno.",
@@ -294,16 +296,21 @@ const STEPS = {
       do: "En la ficha de cada persona toca Editar datos para cambiar su nombre, cargo, tarifa por hora o rol. Desde ahí también la activas o desactivas.",
       path: ["Equipo", "Persona", "Editar datos"],
       behind: ["La tarifa nueva se usa en los reportes de costo.", "Nadie puede cambiarse su propio rol: lo impide también el servidor."] },
-    { img: "m04_home", x: 29, y: 36.3, title: "Aprueba solicitudes",
-      do: "En Hoy ves cuántos trabajan ahora, los turnos sin cubrir y las solicitudes pendientes: días libres, avisos de llegada tarde, entradas tarde y cambios de turno. Aprueba o rechaza con un toque.",
+    { img: "m04_home", x: 29.3, y: 54.8, title: "Aprueba solicitudes",
+      do: "En Hoy ves cuántos trabajan ahora, los turnos sin cubrir, quién está en break y las solicitudes pendientes: días libres, avisos de llegada tarde, entradas tarde y cambios de turno. Aprueba o rechaza con un toque.",
       path: ["Hoy", "Aprobar"],
       behind: ["Cuando un empleado pide libre o avisa que llegará tarde, te llega una notificación.", "<code>resolve_request()</code> valida la solicitud en el servidor y avisa al empleado. Al aprobar un día libre, sus turnos de ese día quedan sin cubrir.", "Una entrada con más de 10 min de retraso se registra sola como solicitud."] },
+    { img: "m04b_early_review", x: 50, y: 93.8, title: "Revisa una entrada anticipada",
+      do: "Si alguien marca entrada más de 5 min antes de su turno, te llega un aviso y una tarjeta en Hoy. Toca Revisar y elige qué horario se registra: desde que fichó, desde la hora del turno u otra hora en tramos de 15 min. La app te dice cuántas horas quedan antes de confirmar.",
+      path: ["Hoy", "Revisar", "Confirmar horas"],
+      behind: ["Mientras no lo revises, ese tiempo extra no cuenta en reportes ni costos: así no se paga ni se factura nada que no aprobaste.", "<code>review_early_entry()</code> guarda desde qué hora cuenta, quién lo decidió y cuándo, y avisa al empleado."],
+      tip: "También puedes revisarlo tocando la celda ámbar en <b>Turnos → Calendario</b>." },
     { img: "m14_reports", x: 49, y: 18.3, title: "Revisa horas y costos",
       do: "En Más → Reportes eliges el periodo (esta quincena, la anterior, este mes o el anterior) y ves las horas, los fichajes y el costo estimado de cada persona.",
       path: ["Más", "Reportes", "Periodo"],
-      behind: ["Las horas salen de los fichajes reales, recortados al periodo; un fichaje en curso cuenta hasta ahora.", "El costo es horas × tarifa por hora. Se marcan las horas extra: más de 65 h por quincena o 130 h por mes."] },
+      behind: ["Las horas salen de los fichajes reales, recortados al periodo; un fichaje en curso cuenta hasta ahora. Se descuenta el break y una entrada anticipada solo cuenta desde la hora que aprobaste.", "El costo es horas × tarifa por hora. Se marcan las horas extra: más de 65 h por quincena o 130 h por mes."] },
     { img: "m15_report_person", x: 50, y: 34, title: "Mira el detalle y exporta",
-      do: "Toca una persona para ver cada fichaje por día: sitio, hora de entrada y salida, horas, fotos y si salió fuera del sitio. Con CSV o PDF se genera el archivo y se abre el menú de compartir.",
+      do: "Toca una persona para ver su semana (horas contadas, por aprobar y programadas por día) y cada fichaje: sitio, hora de entrada y salida, horas, fotos y si salió fuera del sitio. Con CSV o PDF se genera el archivo y se abre el menú de compartir.",
       path: ["Reportes", "Persona", "CSV / PDF"],
       behind: ["El CSV trae un fichaje por fila y se abre en columnas en Excel (en español usa ; y coma decimal).", "El PDF trae un resumen por persona con el total y el detalle de todos los fichajes.", "Se envía por WhatsApp, correo o Drive desde el propio teléfono."] },
     { img: "m17_entry_photos", x: 20, y: 84.4, title: "Mira las fotos de evidencia",
@@ -339,8 +346,8 @@ const STEPS = {
       do: "Al abrir el enlace, la app te pide la contraseña nueva (mínimo 8 caracteres) antes de entrar. También puedes cambiarla cuando quieras en Perfil → Cambiar contraseña.",
       path: ["Enlace del correo", "Nueva contraseña", "Guardar"],
       behind: ["El enlace abre una sesión temporal solo para elegir la contraseña.", "Funciona aunque la app estuviera cerrada."] },
-    { img: "e03_home", x: 27, y: 57.4, title: "Mira tu próximo turno",
-      do: "En Hoy ves tu próximo turno, tu semana, tus solicitudes pendientes y lo que requiere tu atención. Desde aquí también pides un día libre o avisas que llegarás tarde.",
+    { img: "e03_home", x: 21.8, y: 57.7, title: "Mira tu próximo turno",
+      do: "En Hoy ves tu próximo turno, cuántas horas llevas esta semana (contadas, por aprobar y las que te faltan), tus solicitudes pendientes y lo que requiere tu atención. Desde aquí también pides un día libre o avisas que llegarás tarde.",
       path: ["Hoy"],
       behind: ["Solo ves tus turnos y los de tu empresa."] },
     { img: "e11_dayoff", x: 50, y: 73.5, title: "Pide un día libre",
@@ -355,13 +362,21 @@ const STEPS = {
       do: "Al llegar al sitio, toca Marcar entrada. La app indica si estás dentro del sitio.",
       path: ["Hoy", "Marcar entrada"],
       behind: ["<code>clock_in()</code> recibe tus coordenadas y mide la distancia al sitio del turno.", "Rechaza si estás fuera del radio, si el GPS es poco preciso (más de 100 m) o si detecta ubicación falsa.", "La app nunca decide sola si estás dentro."] },
+    { img: "e05b_early", x: 50, y: 34.2, title: "Si llegas antes de tu turno",
+      do: "Puedes marcar entrada antes de la hora. Si son más de 5 min, la app te avisa que ese tiempo queda pendiente hasta que tu gerente lo apruebe.",
+      path: ["Marcar entrada", "Aviso"],
+      behind: ["El servidor detecta la entrada anticipada y avisa a tu gerente.", "Tu gerente decide desde qué hora cuenta y te llega una notificación con lo que decidió.", "En Tiempo y en Hoy ese tramo aparece como Por aprobar."] },
     { img: "e05_clocked", x: 80.5, y: 50.6, title: "Trabaja y deja evidencia",
       do: "Mientras estás en turno corre el contador. Puedes tomar fotos del trabajo y, al terminar, marcar salida.",
       path: ["Tomar foto", "Marcar salida"],
       behind: ["Las fotos van a un almacenamiento privado: solo las ven tú y tu gerente.", "La salida también registra la ubicación."] },
-    { img: "e06_time", x: 83, y: 21, title: "Revisa tu horario",
-      do: "En Tiempo ves tus turnos de la semana y el total de horas. Si no puedes ir, toca Ofrecer.",
-      path: ["Tiempo", "Horario", "Ofrecer"],
+    { img: "e05c_break", x: 50, y: 59.5, title: "Toma tu break",
+      do: "Cuando quieras, toca Iniciar break: el turno se pausa durante 30 min y ves la cuenta atrás. Te avisamos cuando queden 5 min y al terminar. Toca Volver al turno para seguir.",
+      path: ["Fichaje", "Iniciar break", "Volver al turno"],
+      behind: ["Un break por turno. El tiempo de break no cuenta como trabajado.", "<code>start_break()</code> y <code>end_break()</code> lo registran en el servidor. Si pasas más de 2 min del límite, tu gerente recibe un aviso.", "Si marcas salida con el break abierto, se cierra solo."] },
+    { img: "e06_time", x: 69.6, y: 19, title: "Revisa tu horario",
+      do: "En Tiempo ves tu semana como calendario: tus turnos, tu break y lo que está por aprobar, con el total de horas. En Lista ves los turnos uno por uno; si no puedes ir, toca Ofrecer.",
+      path: ["Tiempo", "Horario", "Semana / Lista", "Ofrecer"],
       behind: ["<code>offer_shift()</code> deja el turno disponible para tus compañeros."] },
     { img: "e07_swaps", x: 78, y: 30, title: "Toma turnos libres",
       do: "En Cambios ves los turnos que otros liberaron. Toca Tomarlo y tu gerente confirma.",
