@@ -20,6 +20,7 @@ class ReportExportData {
     required this.rows,
     required this.siteName,
     required this.lang,
+    this.personal = false,
   });
 
   final String orgName;
@@ -33,18 +34,66 @@ class ReportExportData {
   final String Function(String siteId) siteName;
   final AppLang lang;
 
+  /// Reporte de una sola persona (para entregárselo): [rows] trae solo su
+  /// fila y el PDF muestra su tarifa y pago en lugar del resumen del equipo.
+  final bool personal;
+
   AppStrings get t => AppStrings.of(lang);
+
+  /// El mismo periodo, solo con [employee]. Si no fichó en el periodo, su
+  /// fila va vacía.
+  ReportExportData forEmployee(Employee employee) {
+    final row =
+        rows.where((r) => r.employee.id == employee.id).firstOrNull ??
+        ReportRow(
+          employee: employee,
+          hours: 0,
+          cost: 0,
+          entries: const [],
+          overtime: false,
+        );
+    return ReportExportData(
+      orgName: orgName,
+      from: from,
+      to: to,
+      periodLabel: periodLabel,
+      generatedAt: generatedAt,
+      rows: [row],
+      siteName: siteName,
+      lang: lang,
+      personal: true,
+    );
+  }
 
   /// "reporte-horas_2026-09-01_2026-09-15"
   String get fileBaseName {
     String d(DateTime x) =>
         '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
     final last = to.subtract(const Duration(days: 1));
-    return '${t['reportFile']}_${d(from)}_${d(last)}';
+    final who = personal && rows.isNotEmpty
+        ? '_${_slug(rows.first.employee.name)}'
+        : '';
+    return '${t['reportFile']}${who}_${d(from)}_${d(last)}';
   }
 
   double hoursOf(ReportEntry e) =>
       e.workedWithin(from, to, generatedAt).inMinutes / 60;
+}
+
+/// "Sofía Ñuñez" → "sofia-nunez", para nombres de archivo.
+String _slug(String s) {
+  const from = 'áéíóúüñàèìòùç';
+  const to = 'aeiouunaeiouc';
+  final out = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    final c = i >= 0 ? to[i] : ch;
+    out.write(RegExp(r'[a-z0-9]').hasMatch(c) ? c : '-');
+  }
+  return out
+      .toString()
+      .replaceAll(RegExp('-+'), '-')
+      .replaceAll(RegExp(r'^-|-$'), '');
 }
 
 /// CSV con un fichaje por fila. En español usa `;` y coma decimal, como
@@ -56,8 +105,7 @@ String buildReportCsv(ReportExportData data) {
 
   String cell(Object? v) {
     final s = '${v ?? ''}';
-    final needsQuotes =
-        s.contains(sep) || s.contains('"') || s.contains('\n');
+    final needsQuotes = s.contains(sep) || s.contains('"') || s.contains('\n');
     return needsQuotes ? '"${s.replaceAll('"', '""')}"' : s;
   }
 
@@ -116,9 +164,15 @@ String buildReportCsv(ReportExportData data) {
 /// "?", para que no salgan cuadros vacíos.
 String pdfSafe(String s) {
   const map = {
-    '–': '-', '—': '-', '…': '...',
-    '‘': "'", '’': "'", '“': '"', '”': '"',
-    ' ': ' ', ' ': ' ',
+    '–': '-',
+    '—': '-',
+    '…': '...',
+    '‘': "'",
+    '’': "'",
+    '“': '"',
+    '”': '"',
+    ' ': ' ',
+    ' ': ' ',
   };
   final out = StringBuffer();
   for (final rune in s.runes) {
@@ -128,7 +182,8 @@ String pdfSafe(String s) {
   return out.toString();
 }
 
-/// PDF: resumen por persona con el total, y después cada fichaje.
+/// PDF: resumen por persona con el total, y después cada fichaje. Si
+/// [ReportExportData.personal], solo esa persona con su tarifa y pago.
 Future<Uint8List> buildReportPdf(ReportExportData data) {
   final t = data.t;
   final en = data.lang == AppLang.en;
@@ -182,7 +237,13 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
     );
   }
 
-  final doc = pw.Document(title: '${t['reports']} · ${data.orgName}');
+  final person = data.personal && data.rows.isNotEmpty
+      ? data.rows.first.employee
+      : null;
+  final docTitle = person == null
+      ? '${t['reports']} · ${data.orgName}'
+      : '${t['hoursReport']} · ${person.name}';
+  final doc = pw.Document(title: pdfSafe(docTitle));
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -191,7 +252,9 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-            pdfSafe('${data.orgName} · ${data.periodLabel}'),
+            pdfSafe(
+              [data.orgName, ?person?.name, data.periodLabel].join(' · '),
+            ),
             style: const pw.TextStyle(fontSize: 8, color: muted),
           ),
           pw.Text(
@@ -215,6 +278,18 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
           t['hoursReport'],
           style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
         ),
+        if (person != null) ...[
+          pw.SizedBox(height: 2),
+          pw.Text(
+            pdfSafe(
+              [
+                person.name,
+                person.roleFor(en),
+              ].where((x) => x.isNotEmpty).join(' · '),
+            ),
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+        ],
         pw.SizedBox(height: 2),
         pw.Text(
           pdfSafe(
@@ -232,11 +307,19 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
           ),
           child: pw.Row(
             children: [
-              for (final (label, value) in [
-                (t['totalHours'], hours(totalHours)),
-                (t['estCost'], money(totalCost)),
-                (t['clockIns'], '$totalEntries'),
-              ])
+              for (final (label, value)
+                  in person == null
+                      ? [
+                          (t['totalHours'], hours(totalHours)),
+                          (t['estCost'], money(totalCost)),
+                          (t['clockIns'], '$totalEntries'),
+                        ]
+                      : [
+                          (t['totalHours'], hours(totalHours)),
+                          (t['csvRate'], money(person.hourlyRate)),
+                          (t['estPay'], money(totalCost)),
+                          (t['clockIns'], '$totalEntries'),
+                        ])
                 pw.Expanded(
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -263,60 +346,69 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
             ],
           ),
         ),
-        pw.SizedBox(height: 16),
-        pw.Text(
-          t['summaryByPerson'],
-          style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-        ),
-        pw.SizedBox(height: 6),
-        table(
-          headers: [
-            t['csvEmployee'],
-            t['csvPosition'],
-            t['clockIns'],
-            t['csvHours'],
-            t['csvRate'],
-            t['csvCost'],
-          ],
-          rows: [
-            for (final r in data.rows)
-              [
-                r.overtime ? '${r.employee.name} *' : r.employee.name,
-                r.employee.roleFor(en),
-                '${r.entries.length}',
-                hours(r.hours),
-                money(r.employee.hourlyRate),
-                money(r.cost),
-              ],
-          ],
-          footer: [
-            t['total'],
-            '',
-            '$totalEntries',
-            hours(totalHours),
-            '',
-            money(totalCost),
-          ],
-          align: {
-            2: pw.Alignment.centerRight,
-            3: pw.Alignment.centerRight,
-            4: pw.Alignment.centerRight,
-            5: pw.Alignment.centerRight,
-          },
-          widths: {
-            0: const pw.FlexColumnWidth(2.4),
-            1: const pw.FlexColumnWidth(1.6),
-            2: const pw.FlexColumnWidth(1),
-            3: const pw.FlexColumnWidth(1.2),
-            4: const pw.FlexColumnWidth(1.2),
-            5: const pw.FlexColumnWidth(1.4),
-          },
-        ),
-        if (data.rows.any((r) => r.overtime)) ...[
-          pw.SizedBox(height: 4),
+        if (person == null) ...[
+          pw.SizedBox(height: 16),
           pw.Text(
-            '* ${t['overtimeNote']}',
-            style: const pw.TextStyle(fontSize: 8, color: muted),
+            t['summaryByPerson'],
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          table(
+            headers: [
+              t['csvEmployee'],
+              t['csvPosition'],
+              t['clockIns'],
+              t['csvHours'],
+              t['csvRate'],
+              t['csvCost'],
+            ],
+            rows: [
+              for (final r in data.rows)
+                [
+                  r.overtime ? '${r.employee.name} *' : r.employee.name,
+                  r.employee.roleFor(en),
+                  '${r.entries.length}',
+                  hours(r.hours),
+                  money(r.employee.hourlyRate),
+                  money(r.cost),
+                ],
+            ],
+            footer: [
+              t['total'],
+              '',
+              '$totalEntries',
+              hours(totalHours),
+              '',
+              money(totalCost),
+            ],
+            align: {
+              2: pw.Alignment.centerRight,
+              3: pw.Alignment.centerRight,
+              4: pw.Alignment.centerRight,
+              5: pw.Alignment.centerRight,
+            },
+            widths: {
+              0: const pw.FlexColumnWidth(2.4),
+              1: const pw.FlexColumnWidth(1.6),
+              2: const pw.FlexColumnWidth(1),
+              3: const pw.FlexColumnWidth(1.2),
+              4: const pw.FlexColumnWidth(1.2),
+              5: const pw.FlexColumnWidth(1.4),
+            },
+          ),
+          if (data.rows.any((r) => r.overtime)) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(
+              '* ${t['overtimeNote']}',
+              style: const pw.TextStyle(fontSize: 8, color: muted),
+            ),
+          ],
+        ],
+        if (person != null && data.rows.first.overtime) ...[
+          pw.SizedBox(height: 6),
+          pw.Text(
+            t['overtimeNote'],
+            style: const pw.TextStyle(fontSize: 8.5, color: muted),
           ),
         ],
         pw.SizedBox(height: 18),
@@ -334,7 +426,7 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
           table(
             headers: [
               t['csvDate'],
-              t['csvEmployee'],
+              if (person == null) t['csvEmployee'],
               t['site'],
               t['csvIn'],
               t['csvOut'],
@@ -348,7 +440,7 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
               ]..sort((a, b) => a.$2.clockInAt.compareTo(b.$2.clockInAt)))
                 [
                   Fmt.shortDate(e.$2.clockInAt, data.lang),
-                  e.$1.name,
+                  if (person == null) e.$1.name,
                   data.siteName(e.$2.siteId),
                   Fmt.time(e.$2.clockInAt),
                   e.$2.clockOutAt == null
@@ -363,20 +455,35 @@ Future<Uint8List> buildReportPdf(ReportExportData data) {
                   ].join(' · '),
                 ],
             ],
-            align: {
-              3: pw.Alignment.center,
-              4: pw.Alignment.center,
-              5: pw.Alignment.centerRight,
-            },
-            widths: {
-              0: const pw.FlexColumnWidth(1.3),
-              1: const pw.FlexColumnWidth(2),
-              2: const pw.FlexColumnWidth(1.5),
-              3: const pw.FlexColumnWidth(.9),
-              4: const pw.FlexColumnWidth(.9),
-              5: const pw.FlexColumnWidth(1),
-              6: const pw.FlexColumnWidth(1.7),
-            },
+            align: person == null
+                ? {
+                    3: pw.Alignment.center,
+                    4: pw.Alignment.center,
+                    5: pw.Alignment.centerRight,
+                  }
+                : {
+                    2: pw.Alignment.center,
+                    3: pw.Alignment.center,
+                    4: pw.Alignment.centerRight,
+                  },
+            widths: person == null
+                ? {
+                    0: const pw.FlexColumnWidth(1.3),
+                    1: const pw.FlexColumnWidth(2),
+                    2: const pw.FlexColumnWidth(1.5),
+                    3: const pw.FlexColumnWidth(.9),
+                    4: const pw.FlexColumnWidth(.9),
+                    5: const pw.FlexColumnWidth(1),
+                    6: const pw.FlexColumnWidth(1.7),
+                  }
+                : {
+                    0: const pw.FlexColumnWidth(1.3),
+                    1: const pw.FlexColumnWidth(1.8),
+                    2: const pw.FlexColumnWidth(.9),
+                    3: const pw.FlexColumnWidth(.9),
+                    4: const pw.FlexColumnWidth(1),
+                    5: const pw.FlexColumnWidth(2),
+                  },
           ),
       ],
     ),
