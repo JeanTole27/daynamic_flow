@@ -4,7 +4,9 @@ import '../../state/app_scope.dart';
 import '../../i18n/formatters.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
+import '../../state/models.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/break_card.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/pulse_dot.dart';
 import '../../widgets/section_label.dart';
@@ -163,6 +165,17 @@ class EmployeeHomeScreen extends StatelessWidget {
                 ],
               ),
             ),
+            if (app.currentEntry case final entry?
+                when entry.early != EarlyStatus.none) ...[
+              const SizedBox(height: 10),
+              EarlyNotice(entry: entry),
+            ],
+            if (app.clockedIn) ...[
+              const SizedBox(height: 10),
+              const BreakCard(),
+            ],
+            const SizedBox(height: 14),
+            const _WeekSummary(),
             const SizedBox(height: 18),
             SectionLabel(t['thisWeek']),
             const SizedBox(height: 9),
@@ -174,7 +187,11 @@ class EmployeeHomeScreen extends StatelessWidget {
                       padding: EdgeInsets.only(right: i == 6 ? 0 : 5),
                       child: _DayPill(
                         label: app.dayLabels[i].substring(0, 2),
-                        date: app.week.isEmpty ? i + 1 : app.week[i].dayNumber,
+                        date: DateTime(
+                          app.weekStart.year,
+                          app.weekStart.month,
+                          app.weekStart.day + i,
+                        ).day,
                         active: app.myShiftWeekdays.contains(i),
                       ),
                     ),
@@ -333,6 +350,119 @@ class _PendingCard extends StatelessWidget {
                   subtitle,
                   style: AppTextStyles.sans(size: 11.5, color: AppColors.muted),
                 ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cómo va la semana: horas que cuentan, por aprobar y las que faltan.
+class _WeekSummary extends StatelessWidget {
+  const _WeekSummary();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final t = app.strings;
+    final id = app.me.id;
+    final scheduled = app.weekScheduledFor(id);
+    final counted = app.weekCountedFor(id);
+    final pending = app.weekPendingFor(id);
+    final left = scheduled - counted;
+    final ratio = scheduled.inMinutes == 0
+        ? 0.0
+        : (counted.inMinutes / scheduled.inMinutes).clamp(0.0, 1.0);
+
+    Widget line(String label, String value, {Color color = AppColors.text}) =>
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: AppTextStyles.sans(size: 12.5, color: AppColors.muted),
+                ),
+              ),
+              Text(
+                value,
+                style: AppTextStyles.mono(
+                  size: 12.5,
+                  weight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return AppCard(
+      radius: 20,
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 84,
+            height: 84,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.expand(
+                  child: CircularProgressIndicator(
+                    value: ratio,
+                    strokeWidth: 9,
+                    strokeCap: StrokeCap.round,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.cardAlt,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      app.hoursShort(counted).replaceAll(' h', ''),
+                      style: AppTextStyles.mono(
+                        size: 16,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      t.fmt('ofHours', {'h': app.hoursShort(scheduled)}),
+                      style: AppTextStyles.mono(
+                        size: 9.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t['weekSummary'],
+                  style: AppTextStyles.sans(size: 15, weight: FontWeight.w700),
+                ),
+                line(t['hoursCounted'], app.hoursShort(counted)),
+                line(
+                  t['hoursPending'],
+                  app.hoursShort(pending),
+                  color: pending > Duration.zero
+                      ? const Color(0xFF7A4A00)
+                      : AppColors.text,
+                ),
+                line(
+                  t['hoursLeft'],
+                  app.hoursShort(left.isNegative ? Duration.zero : left),
+                ),
+                line(t['periodHours'], app.me.hoursLabel),
               ],
             ),
           ),

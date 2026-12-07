@@ -7,6 +7,7 @@ import '../../state/app_state.dart';
 import '../../state/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
+import '../../widgets/break_card.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/section_label.dart';
 
@@ -90,11 +91,18 @@ class _ClockScreenState extends State<ClockScreen> {
                 ],
               ),
               Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      (app.clockedIn ? t['working'] : t['notWorking'])
+                      (app.onBreak
+                              ? t['onBreak']
+                              : app.clockedIn
+                              ? t['working']
+                              : t['notWorking'])
                           .toUpperCase(),
                       style: AppTextStyles.eyebrow(),
                     ),
@@ -105,7 +113,9 @@ class _ClockScreenState extends State<ClockScreen> {
                         size: 62,
                         weight: FontWeight.w700,
                         letterSpacing: -2,
-                        color: app.clockedIn
+                        color: app.onBreak
+                            ? AppColors.amber
+                            : app.clockedIn
                             ? AppColors.primaryText
                             : AppColors.inactive,
                       ),
@@ -119,11 +129,20 @@ class _ClockScreenState extends State<ClockScreen> {
                         color: AppColors.muted,
                       ),
                     ),
+                    if (app.currentEntry case final entry?
+                        when entry.early != EarlyStatus.none) ...[
+                      const SizedBox(height: 16),
+                      EarlyNotice(entry: entry),
+                    ],
                     if (app.clockedIn) ...[
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 16),
+                      const BreakCard(),
+                      const SizedBox(height: 18),
                       const _EvidencePanel(),
                     ],
                   ],
+                    ),
+                  ),
                 ),
               ),
               Material(

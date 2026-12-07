@@ -16,6 +16,9 @@ interfaces. Sin backend funciona en modo demo con datos en memoria.
 | `device_services.dart` | GPS y cámara del dispositivo |
 | `supabase/supabase_backend.dart` | Implementación con Supabase |
 | `device/` | Implementaciones con `geolocator` e `image_picker` |
+| `push_service.dart` | Token push del teléfono y toques en notificaciones |
+| `firebase/` | Push con Firebase Cloud Messaging (opcional, según `env.json`) |
+| `maps/` | Puntos, búsqueda de direcciones y elección del proveedor de mapas (`maps_config.dart`) |
 
 Toda la autorización vive en el servidor (RLS y funciones en
 `supabase/migrations`). El código de la app asume que cualquier llamada puede

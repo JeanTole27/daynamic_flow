@@ -174,6 +174,29 @@ class WeekDay {
   int get dayNumber => date.day;
 }
 
+/// Revisión de una entrada antes del turno (más de 5 min antes).
+enum EarlyStatus {
+  /// No fue anticipada, o no aplica.
+  none,
+
+  /// El gerente aún no decide: ese tiempo no cuenta todavía.
+  pending,
+
+  /// Cuenta desde que fichó.
+  approved,
+
+  /// Se mantiene el horario: cuenta desde el inicio del turno.
+  kept,
+
+  /// El gerente eligió otra hora de inicio.
+  adjusted;
+
+  static EarlyStatus parse(String? v) => EarlyStatus.values.firstWhere(
+    (e) => e.name == v,
+    orElse: () => EarlyStatus.none,
+  );
+}
+
 class TimeEntry {
   TimeEntry({
     required this.id,
@@ -183,6 +206,11 @@ class TimeEntry {
     this.shiftId,
     this.clockOutAt,
     this.clockOutOutside = false,
+    this.breakStartedAt,
+    this.breakTaken = Duration.zero,
+    this.breakUsed = false,
+    this.early = EarlyStatus.none,
+    this.countedFrom,
   });
 
   final String id;
@@ -193,7 +221,34 @@ class TimeEntry {
   DateTime? clockOutAt;
   bool clockOutOutside;
 
+  /// Break en curso (null si no está en break).
+  DateTime? breakStartedAt;
+
+  /// Tiempo de breaks ya cerrados.
+  Duration breakTaken;
+
+  /// Solo hay un break por fichaje.
+  bool breakUsed;
+
+  EarlyStatus early;
+
+  /// Desde cuándo cuenta, si el gerente revisó la entrada anticipada.
+  DateTime? countedFrom;
+
   bool get isOpen => clockOutAt == null;
+  bool get onBreak => breakStartedAt != null;
+
+  /// Break total hasta [now], incluido el que está en curso.
+  Duration breakTime(DateTime now) {
+    final running = breakStartedAt;
+    return running == null ? breakTaken : breakTaken + now.difference(running);
+  }
+
+  /// Tiempo fichado sin el break (sin contar revisiones).
+  Duration worked(DateTime now) {
+    final total = (clockOutAt ?? now).difference(clockInAt) - breakTime(now);
+    return total.isNegative ? Duration.zero : total;
+  }
 }
 
 /// Fichaje visto desde los reportes del gerente.
@@ -207,12 +262,26 @@ class ReportEntry {
     this.clockOutOutside = false,
     this.photoCount = 0,
     this.correctionNote,
+    this.countFrom,
+    this.breakTime = Duration.zero,
+    this.earlyPending = false,
   });
 
   final String id;
   final String employeeId;
   final String siteId;
   final DateTime clockInAt;
+
+  /// Desde cuándo cuenta: la hora que decidió el gerente o, si la entrada
+  /// anticipada sigue pendiente, el inicio del turno. null = desde la
+  /// entrada.
+  final DateTime? countFrom;
+
+  /// Break del fichaje: no se paga ni se factura.
+  final Duration breakTime;
+
+  /// Entró antes de su turno y el gerente aún no revisa.
+  final bool earlyPending;
 
   /// Motivo si el gerente corrigió el fichaje; null si no.
   final String? correctionNote;
@@ -227,11 +296,18 @@ class ReportEntry {
 
   /// Tiempo trabajado dentro de [from, to). Un fichaje abierto cuenta hasta
   /// [now]. Misma regla que `period_hours` en el servidor.
+  ///
+  /// Cuenta desde [countFrom] y resta el break, como `period_hours`.
   Duration workedWithin(DateTime from, DateTime to, DateTime now) {
     final out = clockOutAt ?? now;
-    final start = clockInAt.isAfter(from) ? clockInAt : from;
+    final begin = countFrom != null && countFrom!.isAfter(clockInAt)
+        ? countFrom!
+        : clockInAt;
+    final start = begin.isAfter(from) ? begin : from;
     final end = out.isBefore(to) ? out : to;
-    return end.isAfter(start) ? end.difference(start) : Duration.zero;
+    if (!end.isAfter(start)) return Duration.zero;
+    final worked = end.difference(start) - breakTime;
+    return worked.isNegative ? Duration.zero : worked;
   }
 }
 
@@ -350,9 +426,14 @@ class AppNotificationItem {
     required this.textEn,
     required this.createdAt,
     this.read = false,
+    this.audience,
   });
 
   final String id;
+
+  /// Solo en modo demo, donde los dos roles comparten datos: a quién va.
+  /// null = a cualquiera.
+  final UserRole? audience;
   final String textEs;
   final String textEn;
   final DateTime createdAt;

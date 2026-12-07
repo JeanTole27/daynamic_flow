@@ -11,6 +11,7 @@ import '../i18n/formatters.dart';
 import '../services/backend.dart';
 import '../services/report_export.dart';
 import '../services/device_services.dart';
+import '../services/push_service.dart';
 import 'app_scaffold_messenger.dart';
 import 'models.dart';
 
@@ -50,6 +51,15 @@ class AppState extends ChangeNotifier {
         _needsNewPassword = true;
         notifyListeners();
       });
+      final push = backend.push;
+      if (push != null) {
+        _pushTapSub = push.taps.listen(_onPushTap);
+        // Con la app abierta no avisar del chat que se está leyendo.
+        push.shouldShowInForeground = (data) {
+          final thread = data['thread_id'];
+          return thread == null || thread != _openThreadId;
+        };
+      }
     }
   }
 
@@ -68,6 +78,9 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _pushTapSub?.cancel();
+    _pushTokenSub?.cancel();
+    _breakTimer?.cancel();
     _authSub?.cancel();
     _recoverySub?.cancel();
     _changesSub?.cancel();
@@ -100,6 +113,79 @@ class AppState extends ChangeNotifier {
     _lang.value = lang;
     _onLangChanged?.call(lang);
     notifyListeners();
+    // Los push llegan en el idioma de la app.
+    final token = _pushToken;
+    if (token != null) unawaited(_registerPushToken(token));
+  }
+
+  // ---------------------------------------------------------------------
+  // Notificaciones push
+  // ---------------------------------------------------------------------
+
+  String? _pushToken;
+  StreamSubscription<String>? _pushTokenSub;
+  StreamSubscription<PushTap>? _pushTapSub;
+  PushTap? _pendingPushTap;
+
+  /// Notificación tocada que falta abrir (la abre `AppShell`).
+  PushTap? get pendingPushTap => _pendingPushTap;
+
+  PushTap? takePendingPushTap() {
+    final tap = _pendingPushTap;
+    _pendingPushTap = null;
+    return tap;
+  }
+
+  void _onPushTap(PushTap tap) {
+    _pendingPushTap = tap;
+    notifyListeners();
+  }
+
+  /// Pide permiso y registra el teléfono. Nunca bloquea ni falla en voz
+  /// alta: sin push la app funciona igual.
+  Future<void> _enablePush() async {
+    final push = _backend?.push;
+    if (push == null) return;
+    try {
+      final token = await push.enable();
+      if (token == null || _session == null) return;
+      await _registerPushToken(token);
+      await _pushTokenSub?.cancel();
+      _pushTokenSub = push.tokenRefresh.listen(_registerPushToken);
+    } on Object catch (e) {
+      debugPrint('push: $e');
+    }
+  }
+
+  Future<void> _registerPushToken(String token) async {
+    final b = _backend;
+    final push = b?.push;
+    if (b == null || push == null || _session == null) return;
+    _pushToken = token;
+    try {
+      await b.notifications.registerDevice(token, push.platform, lang.name);
+    } on Object catch (e) {
+      debugPrint('push: $e');
+    }
+  }
+
+  /// Al cerrar sesión: este teléfono deja de recibir los push de la cuenta.
+  Future<void> _disablePush({required bool unregister}) async {
+    await _pushTokenSub?.cancel();
+    _pushTokenSub = null;
+    final token = _pushToken;
+    _pushToken = null;
+    final b = _backend;
+    final push = b?.push;
+    if (b == null || push == null) return;
+    try {
+      if (unregister && token != null) {
+        await b.notifications.unregisterDevice(token);
+      }
+      await push.disable();
+    } on Object catch (e) {
+      debugPrint('push: $e');
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -382,6 +468,8 @@ class AppState extends ChangeNotifier {
     _dirtyTables.clear();
     final backend = _backend;
     if (backend != null) {
+      // Antes de salir: borrar el token necesita la sesión.
+      await _disablePush(unregister: true);
       try {
         await backend.auth.signOut();
       } on AppException {
@@ -397,9 +485,7 @@ class AppState extends ChangeNotifier {
   /// Único gerente activo: si borra su cuenta, se borra la empresa.
   bool get isSoleManager =>
       role == UserRole.manager &&
-      !activeEmployees.any(
-        (e) => e.role == UserRole.manager && e.id != me.id,
-      );
+      !activeEmployees.any((e) => e.role == UserRole.manager && e.id != me.id);
 
   /// Borra la cuenta (requisito de Google Play) y cierra la sesión.
   /// Devuelve true si se borró.
@@ -423,6 +509,8 @@ class AppState extends ChangeNotifier {
     _busy = false;
     await _changesSub?.cancel();
     _changesSub = null;
+    // Los tokens ya se borraron con la cuenta.
+    await _disablePush(unregister: false);
     _session = null;
     _clearData();
     flash(strings['accountDeleted']);
@@ -446,6 +534,7 @@ class AppState extends ChangeNotifier {
     }
     _loadingData = true;
     notifyListeners();
+    unawaited(_enablePush());
     await _changesSub?.cancel();
     _changesSub = _backend!.changes().listen(_onTableChanged);
     unawaited(
@@ -457,6 +546,8 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearData() {
+    _viewWeekOffset = 0;
+    _viewEntries = [];
     employees = [];
     _reportEntries = null;
     _demoReportEntries = [];
@@ -470,7 +561,9 @@ class AppState extends ChangeNotifier {
     workPhotos = [];
     threads = [];
     messagesByThread.clear();
-    notifs = [];
+    _notifs = [];
+    _weekEntries = [];
+    _breakAlerts.clear();
     availability = List.filled(7, true);
     notifPrefs = [true, true, false];
     locationStatus = isDemo ? LocationStatus.inside : LocationStatus.unknown;
@@ -545,7 +638,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> _loadTeam() async {
     final b = _backend!;
-    final results = await Future.wait([b.team.fetchTeam(), b.team.fetchSites()]);
+    final results = await Future.wait([
+      b.team.fetchTeam(),
+      b.team.fetchSites(),
+    ]);
     final previousHours = {for (final e in employees) e.id: e.hoursWorked};
     employees = results[0] as List<Employee>;
     for (final e in employees) {
@@ -555,10 +651,15 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadWeek() async {
-    // Dos semanas: los cambios de turno pueden ser de la próxima.
+    // Esta semana y la próxima (los cambios de turno pueden ser de la
+    // próxima), más la semana que se esté mirando en Turnos.
+    final view = viewWeekStart;
+    final from = view.isBefore(weekStart) ? view : weekStart;
+    final currentEnd = _addDays(weekStart, 14);
+    final viewEnd = _addDays(view, 7);
     shifts = await _backend!.shifts.fetchShifts(
-      weekStart,
-      _addDays(weekStart, 14),
+      from,
+      viewEnd.isAfter(currentEnd) ? viewEnd : currentEnd,
     );
     _rebuildWeek();
   }
@@ -577,11 +678,14 @@ class AppState extends ChangeNotifier {
     final results = await Future.wait([
       clock.currentEntry(),
       clock.fetchEntries(today, _addDays(today, 1)),
+      clock.fetchEntries(weekStart, _addDays(weekStart, 7)),
     ]);
     final entry = results[0] as TimeEntry?;
     todayEntries = results[1] as List<TimeEntry>;
+    _weekEntries = results[2] as List<TimeEntry>;
     if (entry?.id != currentEntry?.id) workPhotos = [];
     currentEntry = entry;
+    _syncBreakTimer();
     if (entry != null) workPhotos = await clock.fetchWorkPhotos(entry.id);
   }
 
@@ -597,7 +701,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadNotifs() async {
-    notifs = await _backend!.notifications.fetchNotifications();
+    _notifs = await _backend!.notifications.fetchNotifications();
   }
 
   Future<void> _loadMine() async {
@@ -635,7 +739,9 @@ class AppState extends ChangeNotifier {
 
   String _dayMonth(DateTime d) {
     String two(int n) => n.toString().padLeft(2, '0');
-    return isEnglish ? '${two(d.month)}/${two(d.day)}' : '${two(d.day)}/${two(d.month)}';
+    return isEnglish
+        ? '${two(d.month)}/${two(d.day)}'
+        : '${two(d.day)}/${two(d.month)}';
   }
 
   /// Sumar días por calendario (no por 24 h) para no romperse con el
@@ -645,6 +751,59 @@ class AppState extends ChangeNotifier {
 
   bool _inCurrentWeek(DateTime d) =>
       !d.isBefore(weekStart) && d.isBefore(_addDays(weekStart, 7));
+
+  // Semana que se mira en Turnos (gerente y empleado) --------------------
+  //
+  // Independiente de la semana actual: Hoy, el fichaje y los reportes
+  // siguen en la semana en curso aunque se navegue a otras semanas.
+
+  int _viewWeekOffset = 0;
+
+  /// Semanas respecto a la actual: 0 = esta, -1 = la anterior, 1 = la próxima.
+  int get viewWeekOffset => _viewWeekOffset;
+
+  bool get viewingCurrentWeek => _viewWeekOffset == 0;
+
+  DateTime get viewWeekStart => _addDays(weekStart, 7 * _viewWeekOffset);
+
+  String get viewWeekRangeLabel =>
+      Fmt.dayRange(viewWeekStart, _addDays(viewWeekStart, 6), lang);
+
+  /// Índice de hoy dentro de la semana mirada, o -1 si no es la actual.
+  int get viewTodayIndex => viewingCurrentWeek ? todayIndex : -1;
+
+  /// Fichajes de la semana mirada cuando no es la actual.
+  List<TimeEntry> _viewEntries = [];
+
+  bool _inViewWeek(DateTime d) =>
+      !d.isBefore(viewWeekStart) && d.isBefore(_addDays(viewWeekStart, 7));
+
+  /// Pasa a otra semana (delta = -1 anterior, 1 siguiente) y carga sus
+  /// turnos y fichajes.
+  Future<void> changeViewWeek(int delta) => _setViewWeek(_viewWeekOffset + delta);
+
+  Future<void> goToCurrentWeek() => _setViewWeek(0);
+
+  Future<void> _setViewWeek(int offset) async {
+    if (offset == _viewWeekOffset) return;
+    _viewWeekOffset = offset;
+    _viewEntries = [];
+    _rebuildWeek();
+    notifyListeners();
+    final backend = _backend;
+    if (backend == null) return;
+    await _safe(() async {
+      final start = viewWeekStart;
+      final results = await Future.wait([
+        _loadWeek(),
+        if (offset != 0) backend.clock.fetchEntries(start, _addDays(start, 7)),
+      ]);
+      // La semana pudo cambiar otra vez mientras cargaba.
+      if (offset != _viewWeekOffset) return;
+      if (offset != 0) _viewEntries = results[1] as List<TimeEntry>;
+    });
+    notifyListeners();
+  }
 
   // ---------------------------------------------------------------------
   // Equipo y sitios
@@ -689,9 +848,8 @@ class AppState extends ChangeNotifier {
       employees.where((e) => e.status == EmployeeStatus.active).toList();
 
   /// Empleados a los que se les puede asignar un turno.
-  List<Employee> get assignableEmployees => activeEmployees
-      .where((e) => e.role == UserRole.employee)
-      .toList();
+  List<Employee> get assignableEmployees =>
+      activeEmployees.where((e) => e.role == UserRole.employee).toList();
 
   int get teamSize => assignableEmployees.length;
 
@@ -1036,12 +1194,12 @@ class AppState extends ChangeNotifier {
 
   List<Shift> shifts = [];
 
-  /// Los siete días de la semana actual. Los objetos se reutilizan al
+  /// Los siete días de la semana mirada en Turnos. Los objetos se reutilizan al
   /// recalcular para que las vistas que los tienen no queden desfasadas.
   final List<WeekDay> week = [];
 
   void _rebuildWeek() {
-    final start = weekStart;
+    final start = viewWeekStart;
     if (week.isEmpty || week.first.date != start) {
       week
         ..clear()
@@ -1052,7 +1210,9 @@ class AppState extends ChangeNotifier {
     }
     for (final day in week) {
       final dayShifts =
-          shifts.where((s) => DateUtils.isSameDay(s.startsAt, day.date)).toList()
+          shifts
+              .where((s) => DateUtils.isSameDay(s.startsAt, day.date))
+              .toList()
             ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
       // Cubiertos y sin cubrir, en orden de hora: cada uno se puede abrir
       // para editarlo o cancelarlo.
@@ -1068,7 +1228,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  int get uncoveredCount => week.fold(0, (a, d) => a + d.openCount);
+  /// Turnos sin cubrir de esta semana (no de la que se esté mirando).
+  int get uncoveredCount => shifts
+      .where((s) => s.employeeId == null && _inCurrentWeek(s.startsAt))
+      .length;
 
   Shift? shiftById(String id) {
     for (final s in shifts) {
@@ -1152,7 +1315,8 @@ class AppState extends ChangeNotifier {
         break;
       }
     }
-    final targetSite = open?.siteId ?? siteId ?? (sites.isEmpty ? null : sites.first.id);
+    final targetSite =
+        open?.siteId ?? siteId ?? (sites.isEmpty ? null : sites.first.id);
     if (targetSite == null) {
       flash(strings['noSites']);
       return false;
@@ -1297,7 +1461,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      final n = await backend.shifts.duplicatePreviousWeek(weekStart);
+      final n = await backend.shifts.duplicatePreviousWeek(viewWeekStart);
       flash(strings.fmt('dupOkN', {'n': n}));
       await _safe(_loadWeek);
     } on AppException catch (e) {
@@ -1321,20 +1485,20 @@ class AppState extends ChangeNotifier {
   String requestTitle(ShiftRequest r) {
     final who = employeeById(r.employeeId).firstName;
     return switch (r.kind) {
-      RequestKind.off => isEnglish
-          ? '$who asks for ${_dayMonth(r.date)} off'
-          : '$who pide libre el ${_dayMonth(r.date)}',
-      RequestKind.swap => isEnglish
-          ? '$who wants to swap a shift'
-          : '$who quiere cambiar un turno',
+      RequestKind.off =>
+        isEnglish
+            ? '$who asks for ${_dayMonth(r.date)} off'
+            : '$who pide libre el ${_dayMonth(r.date)}',
+      RequestKind.swap =>
+        isEnglish
+            ? '$who wants to swap a shift'
+            : '$who quiere cambiar un turno',
       // Con motivo = aviso previo del empleado; sin motivo = detectado al
       // fichar más de 10 min tarde.
-      RequestKind.late when r.reason != null => isEnglish
-          ? '$who will be late'
-          : '$who avisa que llegará tarde',
-      RequestKind.late => isEnglish
-          ? '$who clocked in late'
-          : '$who marcó entrada tarde',
+      RequestKind.late when r.reason != null =>
+        isEnglish ? '$who will be late' : '$who avisa que llegará tarde',
+      RequestKind.late =>
+        isEnglish ? '$who clocked in late' : '$who marcó entrada tarde',
     };
   }
 
@@ -1585,6 +1749,20 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// Mis turnos en la semana mirada en Turnos.
+  List<Shift> get myShiftsInViewWeek =>
+      shifts
+          .where((s) => s.employeeId == me.id && _inViewWeek(s.startsAt))
+          .toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+
+  Shift? myShiftOnView(int weekdayIndex) {
+    for (final s in myShiftsInViewWeek) {
+      if (s.startsAt.weekday - 1 == weekdayIndex) return s;
+    }
+    return null;
+  }
+
   Set<int> get myShiftWeekdays => {
     for (final s in myShiftsThisWeek) s.startsAt.weekday - 1,
   };
@@ -1613,18 +1791,20 @@ class AppState extends ChangeNotifier {
         'm': diff.inMinutes % 60,
       });
     }
-    return strings.fmt('startsOnDay', {
-      'day': Fmt.longDate(s.startsAt, lang),
-    });
+    return strings.fmt('startsOnDay', {'day': Fmt.longDate(s.startsAt, lang)});
   }
 
+  /// Horas programadas en la semana mirada en Turnos.
   String get myWeekHoursLabel {
-    final total = myShiftsThisWeek.fold(Duration.zero, (a, s) => a + s.duration);
+    final total = myShiftsInViewWeek.fold(
+      Duration.zero,
+      (a, s) => a + s.duration,
+    );
     return '${total.inMinutes ~/ 60}h';
   }
 
   String get myWeekShiftsLabel =>
-      strings.fmt('shiftsAssignedN', {'n': myShiftsThisWeek.length});
+      strings.fmt('shiftsAssignedN', {'n': myShiftsInViewWeek.length});
 
   List<bool> availability = List.filled(7, true);
 
@@ -1786,9 +1966,8 @@ class AppState extends ChangeNotifier {
   bool _clockBusy = false;
   bool get clockBusy => _clockBusy;
 
-  Duration get elapsed => clockedIn
-      ? _now().difference(clockStart!)
-      : Duration.zero;
+  /// Tiempo trabajado en el fichaje abierto, sin el break.
+  Duration get elapsed => currentEntry?.worked(_now()) ?? Duration.zero;
 
   static String formatElapsed(Duration d) {
     String two(int n) => n.toString().padLeft(2, '0');
@@ -1825,7 +2004,8 @@ class AppState extends ChangeNotifier {
   Site? get clockSite {
     final entry = currentEntry;
     if (entry != null) return siteById(entry.siteId);
-    return siteById(todayShift?.siteId) ?? (isDemo && sites.isNotEmpty ? sites.first : null);
+    return siteById(todayShift?.siteId) ??
+        (isDemo && sites.isNotEmpty ? sites.first : null);
   }
 
   String get clockCardSubtitle {
@@ -1854,8 +2034,8 @@ class AppState extends ChangeNotifier {
         'm': distanceToSiteMeters?.round() ?? '?',
         'site': site,
       }),
-      LocationStatus.checking || LocationStatus.unknown =>
-        strings['checkingLocation'],
+      LocationStatus.checking ||
+      LocationStatus.unknown => strings['checkingLocation'],
       LocationStatus.lowAccuracy => strings.fmt('lowAccuracy', {
         'm': lastAccuracyMeters?.round() ?? '?',
       }),
@@ -1943,6 +2123,7 @@ class AppState extends ChangeNotifier {
       if (clockedIn) {
         await backend.clock.clockOut(fix);
         currentEntry = null;
+        _syncBreakTimer();
         workPhotos = [];
         flash(strings['clockedOutMsg']);
       } else {
@@ -1963,7 +2144,11 @@ class AppState extends ChangeNotifier {
             break;
         }
         currentEntry = await backend.clock.clockIn(fix);
-        flash(strings['clockedInMsg']);
+        flash(
+          currentEntry!.early == EarlyStatus.pending
+              ? strings['earlyClockInMsg']
+              : strings['clockedInMsg'],
+        );
       }
     } on AppException catch (e) {
       _flashError(e);
@@ -1980,27 +2165,455 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (clockedIn) {
-      final entry = currentEntry!..clockOutAt = _now();
+      final entry = currentEntry!;
+      final running = entry.breakStartedAt;
+      if (running != null) {
+        entry
+          ..breakTaken += _now().difference(running)
+          ..breakStartedAt = null;
+      }
+      entry.clockOutAt = _now();
       todayEntries = [
         for (final e in todayEntries) e.id == entry.id ? entry : e,
       ];
       currentEntry = null;
       workPhotos = [];
+      _syncBreakTimer();
       flash(strings['clockedOutMsg']);
     } else {
       final shift = todayShift;
+      final now = _now();
+      final early =
+          shift != null && now.isBefore(shift.startsAt.subtract(earlyMargin));
       final entry = TimeEntry(
         id: _localId(),
         employeeId: me.id,
         siteId: shift?.siteId ?? (sites.isEmpty ? '' : sites.first.id),
         shiftId: shift?.id,
-        clockInAt: _now(),
+        clockInAt: now,
+        early: early ? EarlyStatus.pending : EarlyStatus.none,
       );
       currentEntry = entry;
       todayEntries = [...todayEntries, entry];
-      flash(strings['clockedInMsg']);
+      if (early) {
+        final min = shift.startsAt.difference(now).inMinutes;
+        _demoNotify(
+          UserRole.manager,
+          '${me.firstName} fichó $min min antes de su turno. Revisa sus horas.',
+          '${me.firstName} clocked in $min min before their shift. Review their hours.',
+        );
+        flash(strings['earlyClockInMsg']);
+      } else {
+        flash(strings['clockedInMsg']);
+      }
     }
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------
+  // Break y entrada anticipada
+  // ---------------------------------------------------------------------
+
+  /// Duración del break (igual que `break_length_s()` en el servidor).
+  static const breakLength = Duration(minutes: 30);
+
+  /// Aviso antes de que termine el break.
+  static const breakWarnBefore = Duration(minutes: 5);
+
+  /// Pasado este tiempo extra se avisa al gerente.
+  static const breakOverrunGrace = Duration(minutes: 2);
+
+  /// Entrar antes de esto (respecto al turno) es entrada anticipada.
+  static const earlyMargin = Duration(minutes: 5);
+
+  Timer? _breakTimer;
+
+  /// Avisos de break ya enviados, por fichaje: aviso, fin y exceso.
+  final Set<String> _breakAlerts = {};
+
+  bool get onBreak => currentEntry?.onBreak ?? false;
+
+  bool get canStartBreak =>
+      clockedIn && !onBreak && !(currentEntry?.breakUsed ?? true);
+
+  bool get breakUsed => currentEntry?.breakUsed ?? false;
+
+  /// Lo que queda del break en curso (negativo si se pasó).
+  Duration get breakRemaining {
+    final start = currentEntry?.breakStartedAt;
+    if (start == null) return Duration.zero;
+    return breakLength - _now().difference(start);
+  }
+
+  Duration get breakTakenToday =>
+      currentEntry?.breakTime(_now()) ?? Duration.zero;
+
+  /// Hora en que termina el break en curso.
+  DateTime? get breakEndsAt => currentEntry?.breakStartedAt?.add(breakLength);
+
+  Future<void> startBreak() async {
+    final entry = currentEntry;
+    if (entry == null || !canStartBreak || _clockBusy) return;
+    final backend = _backend;
+    if (backend == null) {
+      entry
+        ..breakStartedAt = _now()
+        ..breakUsed = true;
+      _syncBreakTimer();
+      flash(strings['breakStartedMsg']);
+      notifyListeners();
+      return;
+    }
+    await _clockCall(() async {
+      _replaceCurrent(await backend.clock.startBreak());
+      flash(strings['breakStartedMsg']);
+    });
+  }
+
+  Future<void> endBreak() async {
+    final entry = currentEntry;
+    final start = entry?.breakStartedAt;
+    if (entry == null || start == null || _clockBusy) return;
+    final backend = _backend;
+    if (backend == null) {
+      entry
+        ..breakTaken += _now().difference(start)
+        ..breakStartedAt = null;
+      _syncBreakTimer();
+      flash(strings['breakEndedMsg']);
+      notifyListeners();
+      return;
+    }
+    await _clockCall(() async {
+      _replaceCurrent(await backend.clock.endBreak());
+      flash(strings['breakEndedMsg']);
+    });
+  }
+
+  Future<void> _clockCall(Future<void> Function() call) async {
+    _clockBusy = true;
+    notifyListeners();
+    try {
+      await call();
+    } on AppException catch (e) {
+      _flashError(e);
+    } finally {
+      _clockBusy = false;
+      _syncBreakTimer();
+      notifyListeners();
+    }
+  }
+
+  void _replaceCurrent(TimeEntry entry) {
+    currentEntry = entry;
+    todayEntries = [for (final e in todayEntries) e.id == entry.id ? entry : e];
+    _weekEntries = [for (final e in _weekEntries) e.id == entry.id ? entry : e];
+  }
+
+  /// Revisa cada pocos segundos el break en curso para avisar a tiempo.
+  void _syncBreakTimer() {
+    if (onBreak && _breakTimer == null) {
+      _breakTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _checkBreak(),
+      );
+      _checkBreak();
+    } else if (!onBreak && _breakTimer != null) {
+      _breakTimer!.cancel();
+      _breakTimer = null;
+    }
+  }
+
+  void _checkBreak() {
+    final entry = currentEntry;
+    final start = entry?.breakStartedAt;
+    if (entry == null || start == null) {
+      _syncBreakTimer();
+      return;
+    }
+    final left = breakLength - _now().difference(start);
+    final ends = Fmt.time(start.add(breakLength));
+    if (left <= breakWarnBefore && _breakAlerts.add('${entry.id}:warn')) {
+      _localNotify(
+        strings.fmt('breakWarnMsg', {'time': ends}),
+        AppStrings.of(AppLang.es).fmt('breakWarnMsg', {'time': ends}),
+        AppStrings.of(AppLang.en).fmt('breakWarnMsg', {'time': ends}),
+      );
+    }
+    if (left <= Duration.zero && _breakAlerts.add('${entry.id}:end')) {
+      _localNotify(
+        strings['breakOverMsg'],
+        AppStrings.of(AppLang.es)['breakOverMsg'],
+        AppStrings.of(AppLang.en)['breakOverMsg'],
+      );
+    }
+    if (left <= -breakOverrunGrace && _breakAlerts.add('${entry.id}:over')) {
+      final backend = _backend;
+      if (backend == null) {
+        _demoNotify(
+          UserRole.manager,
+          '${employeeById(entry.employeeId).firstName} se pasó de su break de 30 min.',
+          '${employeeById(entry.employeeId).firstName} went over their 30-min break.',
+        );
+      } else {
+        // El servidor comprueba el tiempo y avisa a los gerentes una vez.
+        backend.clock.reportBreakOverrun().catchError((_) {});
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Aviso para quien está usando la app: aparece arriba y queda en
+  /// Notificaciones.
+  ///
+  /// PENDIENTE: con la app cerrada no llega; hace falta una notificación
+  /// local programada (flutter_local_notifications) o push desde el
+  /// servidor.
+  void _localNotify(String shown, String es, String en) {
+    flash(shown);
+    _notifs = [
+      AppNotificationItem(
+        id: _localId(),
+        textEs: es,
+        textEn: en,
+        createdAt: _now(),
+        audience: isDemo ? role : null,
+      ),
+      ..._notifs,
+    ];
+  }
+
+  void _demoNotify(UserRole audience, String es, String en) {
+    _notifs = [
+      AppNotificationItem(
+        id: _localId(),
+        textEs: es,
+        textEn: en,
+        createdAt: _now(),
+        audience: audience,
+      ),
+      ..._notifs,
+    ];
+  }
+
+  // Horas contadas ----------------------------------------------------
+
+  List<TimeEntry> _weekEntries = [];
+
+  /// Fichajes de esta semana (los de hoy, siempre al día).
+  List<TimeEntry> get weekEntries {
+    final byId = {for (final e in _weekEntries) e.id: e};
+    for (final e in todayEntries) {
+      byId[e.id] = e;
+    }
+    return byId.values.toList()
+      ..sort((a, b) => a.clockInAt.compareTo(b.clockInAt));
+  }
+
+  /// Tiempo antes del turno en una entrada anticipada.
+  Duration earlyDuration(TimeEntry e) {
+    final shift = e.shiftId == null ? null : shiftById(e.shiftId!);
+    if (shift == null || !e.clockInAt.isBefore(shift.startsAt)) {
+      return Duration.zero;
+    }
+    return shift.startsAt.difference(e.clockInAt);
+  }
+
+  /// Desde cuándo cuenta el fichaje para pago y factura.
+  DateTime countStart(TimeEntry e) {
+    if (e.early == EarlyStatus.pending) {
+      return e.clockInAt.add(earlyDuration(e));
+    }
+    final from = e.countedFrom;
+    return from != null && from.isAfter(e.clockInAt) ? from : e.clockInAt;
+  }
+
+  /// Tiempo que cuenta: desde [countStart], sin el break.
+  Duration countedDuration(TimeEntry e) {
+    final now = _now();
+    final end = e.clockOutAt ?? now;
+    final start = countStart(e);
+    if (!end.isAfter(start)) return Duration.zero;
+    final d = end.difference(start) - e.breakTime(now);
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  /// Tiempo anticipado que espera la revisión del gerente.
+  Duration pendingDuration(TimeEntry e) {
+    if (e.early != EarlyStatus.pending) return Duration.zero;
+    final end = e.clockOutAt ?? _now();
+    final cap = end.difference(e.clockInAt);
+    final early = earlyDuration(e);
+    return early < cap ? early : cap;
+  }
+
+  Duration _sum(Iterable<Duration> ds) =>
+      ds.fold(Duration.zero, (a, d) => a + d);
+
+  Duration weekScheduledFor(String employeeId) => _sum(
+    shifts
+        .where((s) => s.employeeId == employeeId && _inCurrentWeek(s.startsAt))
+        .map((s) => s.duration),
+  );
+
+  Duration weekCountedFor(String employeeId) => _sum(
+    weekEntries.where((e) => e.employeeId == employeeId).map(countedDuration),
+  );
+
+  Duration weekPendingFor(String employeeId) => _sum(
+    weekEntries.where((e) => e.employeeId == employeeId).map(pendingDuration),
+  );
+
+  Duration scheduledOn(String employeeId, int weekdayIndex) => _sum(
+    shifts
+        .where(
+          (s) =>
+              s.employeeId == employeeId &&
+              _inCurrentWeek(s.startsAt) &&
+              s.startsAt.weekday - 1 == weekdayIndex,
+        )
+        .map((s) => s.duration),
+  );
+
+  Duration countedOn(String employeeId, int weekdayIndex) => _sum(
+    weekEntries
+        .where(
+          (e) =>
+              e.employeeId == employeeId &&
+              e.clockInAt.weekday - 1 == weekdayIndex &&
+              _inCurrentWeek(e.clockInAt),
+        )
+        .map(countedDuration),
+  );
+
+  Duration pendingOn(String employeeId, int weekdayIndex) => _sum(
+    weekEntries
+        .where(
+          (e) =>
+              e.employeeId == employeeId &&
+              e.clockInAt.weekday - 1 == weekdayIndex &&
+              _inCurrentWeek(e.clockInAt),
+        )
+        .map(pendingDuration),
+  );
+
+  /// Fichaje de una persona en un día de esta semana (el último).
+  TimeEntry? entryOn(String employeeId, int weekdayIndex) {
+    TimeEntry? found;
+    for (final e in weekEntries) {
+      if (e.employeeId == employeeId &&
+          _inCurrentWeek(e.clockInAt) &&
+          e.clockInAt.weekday - 1 == weekdayIndex) {
+        found = e;
+      }
+    }
+    return found;
+  }
+
+  /// Como [entryOn], pero en la semana mirada en Turnos.
+  TimeEntry? entryOnView(String employeeId, int weekdayIndex) {
+    if (viewingCurrentWeek) return entryOn(employeeId, weekdayIndex);
+    TimeEntry? found;
+    for (final e in _viewEntries) {
+      if (e.employeeId == employeeId &&
+          _inViewWeek(e.clockInAt) &&
+          e.clockInAt.weekday - 1 == weekdayIndex) {
+        found = e;
+      }
+    }
+    return found;
+  }
+
+  /// Entradas anticipadas que esperan revisión (gerente).
+  List<TimeEntry> get earlyPendingEntries =>
+      weekEntries.where((e) => e.early == EarlyStatus.pending).toList();
+
+  /// Personas en break ahora mismo (gerente).
+  List<TimeEntry> get onBreakEntries =>
+      todayEntries.where((e) => e.isOpen && e.onBreak).toList();
+
+  int get onBreakCount => onBreakEntries.length;
+
+  /// El gerente decide desde cuándo cuenta una entrada anticipada.
+  Future<bool> reviewEarlyEntry(
+    String entryId,
+    EarlyStatus decision, {
+    DateTime? countedFrom,
+  }) async {
+    TimeEntry? entry;
+    for (final e in weekEntries) {
+      if (e.id == entryId) entry = e;
+    }
+    if (entry == null || entry.early != EarlyStatus.pending) return false;
+    final shiftStart = countStart(entry);
+    final from = switch (decision) {
+      EarlyStatus.approved => entry.clockInAt,
+      EarlyStatus.kept => shiftStart,
+      EarlyStatus.adjusted => countedFrom,
+      _ => null,
+    };
+    if (from == null ||
+        from.isBefore(entry.clockInAt) ||
+        from.isAfter(shiftStart)) {
+      flash(strings.error('invalid_entry_times'));
+      return false;
+    }
+
+    final backend = _backend;
+    if (backend == null) {
+      entry
+        ..early = decision
+        ..countedFrom = from;
+      final time = Fmt.time(from);
+      final (es, en) = switch (decision) {
+        EarlyStatus.approved => (
+          'Tu gerente aprobó tu entrada de las $time. Cuenta desde esa hora.',
+          'Your manager approved your $time clock-in. It counts from then.',
+        ),
+        EarlyStatus.kept => (
+          'Tu gerente mantuvo tu horario: cuenta desde las $time.',
+          'Your manager kept your schedule: it counts from $time.',
+        ),
+        _ => (
+          'Tu gerente ajustó tu entrada: cuenta desde las $time.',
+          'Your manager adjusted your clock-in: it counts from $time.',
+        ),
+      };
+      _demoNotify(UserRole.employee, es, en);
+      flash(strings['hoursReviewedMsg']);
+      notifyListeners();
+      return true;
+    }
+    try {
+      final updated = await backend.clock.reviewEarlyEntry(
+        entryId: entryId,
+        decision: decision,
+        countedFrom: decision == EarlyStatus.adjusted ? from : null,
+      );
+      _replaceCurrentIfMine(updated);
+      flash(strings['hoursReviewedMsg']);
+      await _safe(_loadClock);
+      await _safe(_loadReports);
+      notifyListeners();
+      return true;
+    } on AppException catch (e) {
+      _flashError(e);
+      return false;
+    }
+  }
+
+  void _replaceCurrentIfMine(TimeEntry entry) {
+    todayEntries = [for (final e in todayEntries) e.id == entry.id ? entry : e];
+    _weekEntries = [for (final e in _weekEntries) e.id == entry.id ? entry : e];
+  }
+
+  /// "7,5 h" / "7.5 h".
+  String hoursShort(Duration d) {
+    final v = (d.inMinutes / 6).round() / 10;
+    final txt = v == v.roundToDouble()
+        ? v.toStringAsFixed(0)
+        : v.toStringAsFixed(1);
+    return '${isEnglish ? txt : txt.replaceAll('.', ',')} h';
   }
 
   // ---------------------------------------------------------------------
@@ -2023,6 +2636,7 @@ class AppState extends ChangeNotifier {
       return const [];
     }
   }
+
   bool uploadingPhoto = false;
 
   static const int maxPhotoBytes = 5 * 1024 * 1024;
@@ -2113,8 +2727,12 @@ class AppState extends ChangeNotifier {
       if (entry != null && entry.isOpen) {
         rows.add((
           employeeId: e.id,
-          sub: strings.fmt('inAt', {'time': Fmt.time(entry.clockInAt)}),
-          hours: Fmt.duration(now.difference(entry.clockInAt)),
+          sub: entry.onBreak
+              ? strings.fmt('onBreakSince', {
+                  'time': Fmt.time(entry.breakStartedAt!),
+                })
+              : strings.fmt('inAt', {'time': Fmt.time(entry.clockInAt)}),
+          hours: Fmt.duration(entry.worked(now)),
           onShift: true,
         ));
       } else if (entry != null) {
@@ -2354,7 +2972,12 @@ class AppState extends ChangeNotifier {
   // Notificaciones
   // ---------------------------------------------------------------------
 
-  List<AppNotificationItem> notifs = [];
+  List<AppNotificationItem> _notifs = [];
+
+  /// En el demo los dos roles comparten datos: cada uno ve los suyos.
+  List<AppNotificationItem> get notifs => isDemo
+      ? _notifs.where((n) => n.audience == null || n.audience == role).toList()
+      : _notifs;
 
   bool get hasUnreadNotifs => notifs.any((n) => !n.read);
 
@@ -2449,11 +3072,8 @@ class AppState extends ChangeNotifier {
 
   (DateTime, DateTime) get reportRange => _reportPeriod.range(today);
 
-  String get reportPeriodLabel => Fmt.periodRange(
-    reportRange.$1,
-    _addDays(reportRange.$2, -1),
-    lang,
-  );
+  String get reportPeriodLabel =>
+      Fmt.periodRange(reportRange.$1, _addDays(reportRange.$2, -1), lang);
 
   Future<void> setReportPeriod(ReportPeriod period) async {
     if (period == _reportPeriod && _reportEntries != null) return;
@@ -2620,9 +3240,14 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearDemoClock() {
-    // Al cambiar de rol en el demo no queda un fichaje "de otra persona".
+    // Al cambiar de rol en el demo no queda un fichaje "de otra persona",
+    // pero el de la persona que vuelve a entrar sigue abierto.
     currentEntry = null;
+    for (final e in todayEntries) {
+      if (e.employeeId == me.id && e.isOpen) currentEntry = e;
+    }
     workPhotos = [];
+    _syncBreakTimer();
   }
 
   static const _demoEmployeeId = 'e0';
@@ -2666,11 +3291,56 @@ class AppState extends ChangeNotifier {
     );
 
     employees = [
-      emp('e0', 'Ana Torres', 'Mesera', 'Server', 6500, 62.5, EmployeeStatus.active, 0),
-      emp('e1', 'Luis Pérez', 'Cocinero', 'Cook', 7200, 58, EmployeeStatus.active, 1),
-      emp('e2', 'Marta Ruiz', 'Cajera', 'Cashier', 6100, 40, EmployeeStatus.active, 2),
-      emp('e3', 'Diego Sáenz', 'Barista', 'Barista', 6400, 71.25, EmployeeStatus.active, 3),
-      emp('e4', 'Sofía Lara', 'Mesera', 'Server', 6500, 34, EmployeeStatus.inactive, 4),
+      emp(
+        'e0',
+        'Ana Torres',
+        'Mesera',
+        'Server',
+        6500,
+        62.5,
+        EmployeeStatus.active,
+        0,
+      ),
+      emp(
+        'e1',
+        'Luis Pérez',
+        'Cocinero',
+        'Cook',
+        7200,
+        58,
+        EmployeeStatus.active,
+        1,
+      ),
+      emp(
+        'e2',
+        'Marta Ruiz',
+        'Cajera',
+        'Cashier',
+        6100,
+        40,
+        EmployeeStatus.active,
+        2,
+      ),
+      emp(
+        'e3',
+        'Diego Sáenz',
+        'Barista',
+        'Barista',
+        6400,
+        71.25,
+        EmployeeStatus.active,
+        3,
+      ),
+      emp(
+        'e4',
+        'Sofía Lara',
+        'Mesera',
+        'Server',
+        6500,
+        34,
+        EmployeeStatus.inactive,
+        4,
+      ),
     ];
 
     _seedDemoReport();
@@ -2703,12 +3373,21 @@ class AppState extends ChangeNotifier {
     }
 
     shifts = [
-      shift(0, 9, 17, 'e0'), shift(0, 14, 22, 'e1'), shift(0, 7, 15, 'e3'),
-      shift(1, 9, 17, 'e0'), shift(1, 7, 15, 'e3'),
-      shift(2, 14, 22, 'e1'), shift(2, 9, 17, null), shift(2, 17, 1, null),
-      shift(3, 9, 17, 'e0'), shift(3, 17, 1, 'e2'),
-      shift(4, 9, 17, 'e0'), shift(4, 14, 22, 'e1'), shift(4, 7, 15, 'e3'),
-      shift(5, 7, 15, 'e3'), shift(5, 11, 19, null),
+      shift(0, 9, 17, 'e0'),
+      shift(0, 14, 22, 'e1'),
+      shift(0, 7, 15, 'e3'),
+      shift(1, 9, 17, 'e0'),
+      shift(1, 7, 15, 'e3'),
+      shift(2, 14, 22, 'e1'),
+      shift(2, 9, 17, null),
+      shift(2, 17, 1, null),
+      shift(3, 9, 17, 'e0'),
+      shift(3, 17, 1, 'e2'),
+      shift(4, 9, 17, 'e0'),
+      shift(4, 14, 22, 'e1'),
+      shift(4, 7, 15, 'e3'),
+      shift(5, 7, 15, 'e3'),
+      shift(5, 11, 19, null),
     ];
     _rebuildWeek();
     final martaThu = shifts.firstWhere((s) => s.employeeId == 'e2');
@@ -2791,9 +3470,25 @@ class AppState extends ChangeNotifier {
     final now = _now();
     threads = [
       ChatThread(id: 'general', name: 'General', isGeneral: true, unread: 3),
-      ChatThread(id: 'LP', name: 'Luis Pérez', isGeneral: false, otherEmployeeId: 'e1', unread: 1),
-      ChatThread(id: 'MR', name: 'Marta Ruiz', isGeneral: false, otherEmployeeId: 'e2'),
-      ChatThread(id: 'DS', name: 'Diego Sáenz', isGeneral: false, otherEmployeeId: 'e3'),
+      ChatThread(
+        id: 'LP',
+        name: 'Luis Pérez',
+        isGeneral: false,
+        otherEmployeeId: 'e1',
+        unread: 1,
+      ),
+      ChatThread(
+        id: 'MR',
+        name: 'Marta Ruiz',
+        isGeneral: false,
+        otherEmployeeId: 'e2',
+      ),
+      ChatThread(
+        id: 'DS',
+        name: 'Diego Sáenz',
+        isGeneral: false,
+        otherEmployeeId: 'e3',
+      ),
     ];
     messagesByThread
       ..clear()
@@ -2802,7 +3497,8 @@ class AppState extends ChangeNotifier {
           ChatMessage(
             from: 'Ana',
             senderId: 'e0',
-            text: '¿Alguien puede cubrir mi turno de mañana? Tengo cita médica.',
+            text:
+                '¿Alguien puede cubrir mi turno de mañana? Tengo cita médica.',
             fromMe: false,
           ),
           ChatMessage(
@@ -2847,7 +3543,7 @@ class AppState extends ChangeNotifier {
       if (msgs != null && msgs.isNotEmpty) t.lastMessage = msgs.last.text;
     }
 
-    notifs = [
+    _notifs = [
       AppNotificationItem(
         id: 'n1',
         textEs: 'Tu turno empieza en 30 min',

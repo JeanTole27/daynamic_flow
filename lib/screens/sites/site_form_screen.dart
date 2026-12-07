@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../services/maps/geo_point.dart';
 import '../../state/app_scope.dart';
 import '../../state/models.dart';
 import '../../theme/app_colors.dart';
@@ -8,9 +8,12 @@ import '../../theme/app_text_styles.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/section_label.dart';
+import '../../widgets/site_map/site_map.dart';
+import 'site_location_picker_screen.dart';
 
-/// Crear o editar un sitio. La forma rápida es estar en la puerta y tocar
-/// "Usar mi ubicación actual"; las coordenadas también se pueden escribir.
+/// Crear o editar un sitio. La ubicación se elige en el mapa (buscando la
+/// dirección o tocando la puerta) o con "Usar mi ubicación actual" estando
+/// en el sitio.
 class SiteFormScreen extends StatefulWidget {
   const SiteFormScreen({super.key, this.site});
 
@@ -24,12 +27,10 @@ class SiteFormScreen extends StatefulWidget {
 class _SiteFormScreenState extends State<SiteFormScreen> {
   late final _name = TextEditingController(text: widget.site?.name);
   late final _address = TextEditingController(text: widget.site?.address);
-  late final _lat = TextEditingController(
-    text: widget.site == null ? '' : _coord(widget.site!.latitude),
-  );
-  late final _lng = TextEditingController(
-    text: widget.site == null ? '' : _coord(widget.site!.longitude),
-  );
+  /// Ubicación elegida en el mapa o con el GPS. null = aún sin ubicación.
+  late GeoPoint? _point = widget.site == null
+      ? null
+      : GeoPoint(widget.site!.latitude, widget.site!.longitude);
   late double _radius = (widget.site?.radiusMeters ?? 100).toDouble();
 
   bool _locating = false;
@@ -38,14 +39,45 @@ class _SiteFormScreenState extends State<SiteFormScreen> {
   /// Precisión de la última lectura del GPS, para mostrarla.
   double? _accuracy;
 
-  static String _coord(double v) => v.toStringAsFixed(6);
+  Future<void> _pickOnMap() async {
+    FocusScope.of(context).unfocus();
+    final fallback = _fallbackCenter();
+    final pick = await Navigator.of(context).push<SiteLocationPick>(
+      MaterialPageRoute(
+        builder: (_) => SiteLocationPickerScreen(
+          initial: _point,
+          center: fallback ?? GeoPoint.fallback,
+          radiusMeters: _radius.round(),
+          initialQuery: _point == null ? _address.text : null,
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    setState(() {
+      _point = pick.point;
+      _accuracy = null;
+      final address = pick.address;
+      if (_address.text.trim().isEmpty && address != null) {
+        _address.text = address.length > 240
+            ? address.substring(0, 240)
+            : address;
+      }
+    });
+  }
+
+  /// Sin coordenadas aún: el mapa abre sobre otro sitio de la empresa, para
+  /// no empezar en un lugar ajeno. null = centro por defecto.
+  GeoPoint? _fallbackCenter() {
+    if (_point != null) return null;
+    final sites = AppScope.of(context).allSites;
+    if (sites.isEmpty) return null;
+    return GeoPoint(sites.first.latitude, sites.first.longitude);
+  }
 
   @override
   void dispose() {
     _name.dispose();
     _address.dispose();
-    _lat.dispose();
-    _lng.dispose();
     super.dispose();
   }
 
@@ -56,15 +88,10 @@ class _SiteFormScreenState extends State<SiteFormScreen> {
     setState(() {
       _locating = false;
       if (fix == null) return;
-      _lat.text = _coord(fix.latitude);
-      _lng.text = _coord(fix.longitude);
+      _point = GeoPoint(fix.latitude, fix.longitude);
       _accuracy = fix.accuracyMeters;
     });
   }
-
-  /// Acepta coma o punto como separador decimal.
-  static double? _parse(String text) =>
-      double.tryParse(text.trim().replaceAll(',', '.'));
 
   Future<void> _save() async {
     setState(() => _saving = true);
@@ -72,8 +99,8 @@ class _SiteFormScreenState extends State<SiteFormScreen> {
       id: widget.site?.id,
       name: _name.text,
       address: _address.text,
-      latitude: _parse(_lat.text),
-      longitude: _parse(_lng.text),
+      latitude: _point?.latitude,
+      longitude: _point?.longitude,
       radiusMeters: _radius.round(),
     );
     if (!mounted) return;
@@ -136,6 +163,18 @@ class _SiteFormScreenState extends State<SiteFormScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  _MapPreview(
+                    point: _point,
+                    radiusMeters: _radius.round(),
+                    emptyLabel: t['noLocationYet'],
+                    onTap: _locating || _saving ? null : _pickOnMap,
+                  ),
+                  const SizedBox(height: 10),
+                  PrimaryButton(
+                    label: t['pickOnMap'],
+                    onPressed: _locating || _saving ? null : _pickOnMap,
+                  ),
+                  const SizedBox(height: 8),
                   SecondaryButton(
                     label: _locating ? t['locating'] : t['useMyLocation'],
                     onPressed: _locating || _saving ? null : _useMyLocation,
@@ -149,26 +188,6 @@ class _SiteFormScreenState extends State<SiteFormScreen> {
                       size: 12.5,
                       color: AppColors.muted,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Field(
-                          label: t['latitude'],
-                          controller: _lat,
-                          coordinate: true,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _Field(
-                          label: t['longitude'],
-                          controller: _lng,
-                          coordinate: true,
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
@@ -236,20 +255,18 @@ class _Field extends StatelessWidget {
     required this.label,
     required this.controller,
     this.maxLength,
-    this.coordinate = false,
     this.textCapitalization = TextCapitalization.none,
   });
 
   final String label;
   final TextEditingController controller;
   final int? maxLength;
-  final bool coordinate;
   final TextCapitalization textCapitalization;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(bottom: coordinate ? 0 : 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -268,20 +285,65 @@ class _Field extends StatelessWidget {
               maxLength,
             }) => null,
             textCapitalization: textCapitalization,
-            keyboardType: coordinate
-                ? const TextInputType.numberWithOptions(
-                    signed: true,
-                    decimal: true,
-                  )
-                : null,
-            inputFormatters: coordinate
-                ? [FilteringTextInputFormatter.allow(RegExp(r'[-0-9.,]'))]
-                : null,
-            style: coordinate
-                ? AppTextStyles.mono(size: 14)
-                : AppTextStyles.sans(size: 15),
+            style: AppTextStyles.sans(size: 15),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Vista previa fija del sitio con su radio; al tocarla se abre el mapa.
+class _MapPreview extends StatelessWidget {
+  const _MapPreview({
+    required this.point,
+    required this.radiusMeters,
+    required this.emptyLabel,
+    required this.onTap,
+  });
+
+  final GeoPoint? point;
+  final int radiusMeters;
+  final String emptyLabel;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = point;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        height: 170,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (p == null)
+              Container(
+                color: AppColors.cardAlt,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  emptyLabel,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.sans(size: 13, color: AppColors.muted),
+                ),
+              )
+            else
+              IgnorePointer(
+                // Cambia de key con el punto para recentrar la vista previa.
+                key: ValueKey(p),
+                child: SiteMap(
+                  pin: p,
+                  radiusMeters: radiusMeters,
+                  interactive: false,
+                ),
+              ),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(onTap: onTap),
+            ),
+          ],
+        ),
       ),
     );
   }

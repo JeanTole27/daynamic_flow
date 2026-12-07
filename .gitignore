@@ -59,3 +59,8 @@ supabase/.branches/
 
 # Widget Preview related
 .widget_preview/
+
+# Archivos de Firebase (sus valores van en env.json)
+google-services.json
+GoogleService-Info.plist
+*-firebase-adminsdk-*.json
