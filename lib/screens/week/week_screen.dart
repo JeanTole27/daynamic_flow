@@ -9,6 +9,7 @@ import '../../widgets/avatar.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/section_label.dart';
 import '../../widgets/week_calendar.dart';
+import '../../widgets/week_nav.dart';
 import '../shift/new_shift_sheet.dart';
 import 'team_week_grid.dart';
 
@@ -42,14 +43,7 @@ class _WeekScreenState extends State<WeekScreen> {
                     children: [
                       SectionLabel(t['week']),
                       const SizedBox(height: 5),
-                      Text(
-                        app.weekRangeLabel,
-                        style: AppTextStyles.sans(
-                          size: 24,
-                          weight: FontWeight.w700,
-                          letterSpacing: -0.4,
-                        ),
-                      ),
+                      const WeekNav(size: 20),
                     ],
                   ),
                 ),
@@ -112,11 +106,14 @@ class _WeekScreenState extends State<WeekScreen> {
                 _WeekDayRow(day: day),
                 const SizedBox(height: 7),
               ],
-            const SizedBox(height: 8),
-            SecondaryButton(
-              label: t['duplicateWeek'],
-              onPressed: app.duplicateWeek,
-            ),
+            // Copiar la semana anterior solo tiene sentido hacia adelante.
+            if (app.viewWeekOffset >= 0) ...[
+              const SizedBox(height: 8),
+              SecondaryButton(
+                label: t['duplicateWeek'],
+                onPressed: app.duplicateWeek,
+              ),
+            ],
           ],
         ),
       ),

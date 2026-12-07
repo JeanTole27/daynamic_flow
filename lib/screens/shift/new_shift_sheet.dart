@@ -71,8 +71,11 @@ class _ShiftSheetState extends State<_ShiftSheet> {
       _employeeId = shift.employeeId;
       _siteId = shift.siteId;
     } else {
-      _weekBase = app.weekStart;
-      _day = DateUtils.dateOnly(app.today);
+      // La semana que se está mirando en Turnos.
+      _weekBase = app.viewWeekStart;
+      _day = app.viewingCurrentWeek
+          ? DateUtils.dateOnly(app.today)
+          : app.viewWeekStart;
       _start = const TimeOfDay(hour: 9, minute: 0);
       _end = const TimeOfDay(hour: 17, minute: 0);
       final people = app.assignableEmployees;

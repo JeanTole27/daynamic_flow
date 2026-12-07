@@ -24,7 +24,7 @@ class TeamWeekGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final t = app.strings;
-    final ws = app.weekStart;
+    final ws = app.viewWeekStart;
     final days = app.dayLabels;
     final people = app.assignableEmployees;
 
@@ -94,7 +94,7 @@ class TeamWeekGrid extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       decoration: BoxDecoration(
-                        color: i == app.todayIndex
+                        color: i == app.viewTodayIndex
                             ? AppColors.primarySoft
                             : null,
                         borderRadius: BorderRadius.circular(8),
@@ -105,7 +105,7 @@ class TeamWeekGrid extends StatelessWidget {
                             days[i].toUpperCase(),
                             style: AppTextStyles.mono(
                               size: 9,
-                              color: i == app.todayIndex
+                              color: i == app.viewTodayIndex
                                   ? AppColors.primaryText
                                   : AppColors.muted,
                             ),
@@ -115,7 +115,7 @@ class TeamWeekGrid extends StatelessWidget {
                             style: AppTextStyles.mono(
                               size: 13,
                               weight: FontWeight.w700,
-                              color: i == app.todayIndex
+                              color: i == app.viewTodayIndex
                                   ? AppColors.primaryText
                                   : AppColors.text,
                             ),
@@ -159,7 +159,7 @@ class TeamWeekGrid extends StatelessWidget {
                     for (var i = 0; i < 7; i++)
                       _Cell(
                         shifts: shiftsOf(p.id, i),
-                        entry: app.entryOn(p.id, i),
+                        entry: app.entryOnView(p.id, i),
                       ),
                   ],
                 ),

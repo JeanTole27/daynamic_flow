@@ -546,6 +546,8 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearData() {
+    _viewWeekOffset = 0;
+    _viewEntries = [];
     employees = [];
     _reportEntries = null;
     _demoReportEntries = [];
@@ -649,10 +651,15 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadWeek() async {
-    // Dos semanas: los cambios de turno pueden ser de la próxima.
+    // Esta semana y la próxima (los cambios de turno pueden ser de la
+    // próxima), más la semana que se esté mirando en Turnos.
+    final view = viewWeekStart;
+    final from = view.isBefore(weekStart) ? view : weekStart;
+    final currentEnd = _addDays(weekStart, 14);
+    final viewEnd = _addDays(view, 7);
     shifts = await _backend!.shifts.fetchShifts(
-      weekStart,
-      _addDays(weekStart, 14),
+      from,
+      viewEnd.isAfter(currentEnd) ? viewEnd : currentEnd,
     );
     _rebuildWeek();
   }
@@ -744,6 +751,59 @@ class AppState extends ChangeNotifier {
 
   bool _inCurrentWeek(DateTime d) =>
       !d.isBefore(weekStart) && d.isBefore(_addDays(weekStart, 7));
+
+  // Semana que se mira en Turnos (gerente y empleado) --------------------
+  //
+  // Independiente de la semana actual: Hoy, el fichaje y los reportes
+  // siguen en la semana en curso aunque se navegue a otras semanas.
+
+  int _viewWeekOffset = 0;
+
+  /// Semanas respecto a la actual: 0 = esta, -1 = la anterior, 1 = la próxima.
+  int get viewWeekOffset => _viewWeekOffset;
+
+  bool get viewingCurrentWeek => _viewWeekOffset == 0;
+
+  DateTime get viewWeekStart => _addDays(weekStart, 7 * _viewWeekOffset);
+
+  String get viewWeekRangeLabel =>
+      Fmt.dayRange(viewWeekStart, _addDays(viewWeekStart, 6), lang);
+
+  /// Índice de hoy dentro de la semana mirada, o -1 si no es la actual.
+  int get viewTodayIndex => viewingCurrentWeek ? todayIndex : -1;
+
+  /// Fichajes de la semana mirada cuando no es la actual.
+  List<TimeEntry> _viewEntries = [];
+
+  bool _inViewWeek(DateTime d) =>
+      !d.isBefore(viewWeekStart) && d.isBefore(_addDays(viewWeekStart, 7));
+
+  /// Pasa a otra semana (delta = -1 anterior, 1 siguiente) y carga sus
+  /// turnos y fichajes.
+  Future<void> changeViewWeek(int delta) => _setViewWeek(_viewWeekOffset + delta);
+
+  Future<void> goToCurrentWeek() => _setViewWeek(0);
+
+  Future<void> _setViewWeek(int offset) async {
+    if (offset == _viewWeekOffset) return;
+    _viewWeekOffset = offset;
+    _viewEntries = [];
+    _rebuildWeek();
+    notifyListeners();
+    final backend = _backend;
+    if (backend == null) return;
+    await _safe(() async {
+      final start = viewWeekStart;
+      final results = await Future.wait([
+        _loadWeek(),
+        if (offset != 0) backend.clock.fetchEntries(start, _addDays(start, 7)),
+      ]);
+      // La semana pudo cambiar otra vez mientras cargaba.
+      if (offset != _viewWeekOffset) return;
+      if (offset != 0) _viewEntries = results[1] as List<TimeEntry>;
+    });
+    notifyListeners();
+  }
 
   // ---------------------------------------------------------------------
   // Equipo y sitios
@@ -1134,12 +1194,12 @@ class AppState extends ChangeNotifier {
 
   List<Shift> shifts = [];
 
-  /// Los siete días de la semana actual. Los objetos se reutilizan al
+  /// Los siete días de la semana mirada en Turnos. Los objetos se reutilizan al
   /// recalcular para que las vistas que los tienen no queden desfasadas.
   final List<WeekDay> week = [];
 
   void _rebuildWeek() {
-    final start = weekStart;
+    final start = viewWeekStart;
     if (week.isEmpty || week.first.date != start) {
       week
         ..clear()
@@ -1168,7 +1228,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  int get uncoveredCount => week.fold(0, (a, d) => a + d.openCount);
+  /// Turnos sin cubrir de esta semana (no de la que se esté mirando).
+  int get uncoveredCount => shifts
+      .where((s) => s.employeeId == null && _inCurrentWeek(s.startsAt))
+      .length;
 
   Shift? shiftById(String id) {
     for (final s in shifts) {
@@ -1398,7 +1461,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      final n = await backend.shifts.duplicatePreviousWeek(weekStart);
+      final n = await backend.shifts.duplicatePreviousWeek(viewWeekStart);
       flash(strings.fmt('dupOkN', {'n': n}));
       await _safe(_loadWeek);
     } on AppException catch (e) {
@@ -1686,6 +1749,20 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// Mis turnos en la semana mirada en Turnos.
+  List<Shift> get myShiftsInViewWeek =>
+      shifts
+          .where((s) => s.employeeId == me.id && _inViewWeek(s.startsAt))
+          .toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+
+  Shift? myShiftOnView(int weekdayIndex) {
+    for (final s in myShiftsInViewWeek) {
+      if (s.startsAt.weekday - 1 == weekdayIndex) return s;
+    }
+    return null;
+  }
+
   Set<int> get myShiftWeekdays => {
     for (final s in myShiftsThisWeek) s.startsAt.weekday - 1,
   };
@@ -1717,8 +1794,9 @@ class AppState extends ChangeNotifier {
     return strings.fmt('startsOnDay', {'day': Fmt.longDate(s.startsAt, lang)});
   }
 
+  /// Horas programadas en la semana mirada en Turnos.
   String get myWeekHoursLabel {
-    final total = myShiftsThisWeek.fold(
+    final total = myShiftsInViewWeek.fold(
       Duration.zero,
       (a, s) => a + s.duration,
     );
@@ -1726,7 +1804,7 @@ class AppState extends ChangeNotifier {
   }
 
   String get myWeekShiftsLabel =>
-      strings.fmt('shiftsAssignedN', {'n': myShiftsThisWeek.length});
+      strings.fmt('shiftsAssignedN', {'n': myShiftsInViewWeek.length});
 
   List<bool> availability = List.filled(7, true);
 
@@ -2425,6 +2503,20 @@ class AppState extends ChangeNotifier {
     for (final e in weekEntries) {
       if (e.employeeId == employeeId &&
           _inCurrentWeek(e.clockInAt) &&
+          e.clockInAt.weekday - 1 == weekdayIndex) {
+        found = e;
+      }
+    }
+    return found;
+  }
+
+  /// Como [entryOn], pero en la semana mirada en Turnos.
+  TimeEntry? entryOnView(String employeeId, int weekdayIndex) {
+    if (viewingCurrentWeek) return entryOn(employeeId, weekdayIndex);
+    TimeEntry? found;
+    for (final e in _viewEntries) {
+      if (e.employeeId == employeeId &&
+          _inViewWeek(e.clockInAt) &&
           e.clockInAt.weekday - 1 == weekdayIndex) {
         found = e;
       }

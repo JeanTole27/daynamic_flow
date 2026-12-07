@@ -187,7 +187,11 @@ class EmployeeHomeScreen extends StatelessWidget {
                       padding: EdgeInsets.only(right: i == 6 ? 0 : 5),
                       child: _DayPill(
                         label: app.dayLabels[i].substring(0, 2),
-                        date: app.week.isEmpty ? i + 1 : app.week[i].dayNumber,
+                        date: DateTime(
+                          app.weekStart.year,
+                          app.weekStart.month,
+                          app.weekStart.day + i,
+                        ).day,
                         active: app.myShiftWeekdays.contains(i),
                       ),
                     ),

@@ -83,6 +83,8 @@ class AppStrings {
     'reports': 'Reportes',
     'totalHours': 'Horas totales',
     'estCost': 'Costo estimado',
+    'estPay': 'Pago estimado',
+    'exportPersonPdf': 'Exportar PDF para esta persona',
     'chat': 'Chat',
     'writeMsg': 'Escribe un mensaje…',
     'notifications': 'Notificaciones',
@@ -281,9 +283,12 @@ class AppStrings {
     'siteLocation': 'Ubicación',
     'useMyLocation': 'Usar mi ubicación actual',
     'useMyLocationHint':
-        'Hazlo parado en la puerta del sitio, o escribe las coordenadas.',
+        'Úsalo estando en la puerta del sitio.',
     'locating': 'Buscando ubicación…',
     'pickOnMap': 'Elegir en el mapa',
+    'prevWeek': 'Semana anterior',
+    'nextWeek': 'Semana siguiente',
+    'backToThisWeek': 'Volver a esta semana',
     'noLocationYet':
         'Aún sin ubicación. Elígela en el mapa o usa tu ubicación estando '
         'en el sitio.',
@@ -564,6 +569,8 @@ class AppStrings {
     'reports': 'Reports',
     'totalHours': 'Total hours',
     'estCost': 'Est. cost',
+    'estPay': 'Estimated pay',
+    'exportPersonPdf': 'Export PDF for this person',
     'chat': 'Chat',
     'writeMsg': 'Write a message…',
     'notifications': 'Notifications',
@@ -762,9 +769,12 @@ class AppStrings {
     'siteLocation': 'Location',
     'useMyLocation': 'Use my current location',
     'useMyLocationHint':
-        "Do it standing at the site's entrance, or type the coordinates.",
+        "Use it while standing at the site's entrance.",
     'locating': 'Finding location…',
     'pickOnMap': 'Pick on the map',
+    'prevWeek': 'Previous week',
+    'nextWeek': 'Next week',
+    'backToThisWeek': 'Back to this week',
     'noLocationYet':
         'No location yet. Pick it on the map or use your location while '
         'at the site.',

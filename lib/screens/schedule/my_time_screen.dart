@@ -11,6 +11,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chip_button.dart';
 import '../../widgets/lime_switch.dart';
 import '../../widgets/week_calendar.dart';
+import '../../widgets/week_nav.dart';
 
 enum _Sub { mine, avail, swaps }
 
@@ -98,12 +99,7 @@ class _MineTabState extends State<_MineTab> {
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text(
-                app.weekRangeLabel,
-                style: AppTextStyles.sans(size: 17, weight: FontWeight.w700),
-              ),
-            ),
+            const Expanded(child: WeekNav(size: 16)),
             ViewToggle(
               labels: [t['viewList'], t['viewWeek']],
               selected: _calendar ? 1 : 0,
@@ -120,8 +116,8 @@ class _MineTabState extends State<_MineTab> {
           _MineRow(
             dd: days[i].toUpperCase(),
             date: app.week.isEmpty ? i + 1 : app.week[i].dayNumber,
-            isToday: i == app.todayIndex,
-            shift: app.myShiftOn(i),
+            isToday: i == app.viewTodayIndex,
+            shift: app.myShiftOnView(i),
             weekdayIndex: i,
           ),
           const SizedBox(height: 8),
@@ -191,7 +187,9 @@ class _MineRow extends StatelessWidget {
     final shift = this.shift;
     final on = shift != null;
     // Solo turnos que aún no empiezan y que no están ya ofrecidos.
-    final canOffer = app.canOfferShift(weekdayIndex);
+    // Ofrecer solo en la semana actual: canOfferShift mira esta semana.
+    final canOffer =
+        app.viewingCurrentWeek && app.canOfferShift(weekdayIndex);
 
     final Color bg = isToday
         ? AppColors.primary

@@ -104,10 +104,10 @@ class _MyWeekCalendarState extends State<MyWeekCalendar> {
     final t = app.strings;
     final me = app.me.id;
     final now = app.now;
-    final ws = app.weekStart;
+    final ws = app.viewWeekStart;
 
-    final shiftByDay = [for (var i = 0; i < 7; i++) app.myShiftOn(i)];
-    final entryByDay = [for (var i = 0; i < 7; i++) app.entryOn(me, i)];
+    final shiftByDay = [for (var i = 0; i < 7; i++) app.myShiftOnView(i)];
+    final entryByDay = [for (var i = 0; i < 7; i++) app.entryOnView(me, i)];
 
     // Horas visibles: de 07 a 22 como mínimo, más si algún turno lo pide.
     var first = 7, last = 22;
@@ -134,7 +134,7 @@ class _MyWeekCalendarState extends State<MyWeekCalendar> {
 
     Widget column(int i) {
       final day = DateTime(ws.year, ws.month, ws.day + i);
-      final isToday = i == app.todayIndex;
+      final isToday = i == app.viewTodayIndex;
       final shift = shiftByDay[i];
       final entry = entryByDay[i];
       final children = <Widget>[];
@@ -322,7 +322,7 @@ class _MyWeekCalendarState extends State<MyWeekCalendar> {
                       days[i].toUpperCase(),
                       style: AppTextStyles.mono(
                         size: 9,
-                        color: i == app.todayIndex
+                        color: i == app.viewTodayIndex
                             ? AppColors.primaryText
                             : AppColors.muted,
                       ),
@@ -333,7 +333,7 @@ class _MyWeekCalendarState extends State<MyWeekCalendar> {
                       height: 22,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: i == app.todayIndex ? AppColors.primary : null,
+                        color: i == app.viewTodayIndex ? AppColors.primary : null,
                         borderRadius: BorderRadius.circular(99),
                       ),
                       child: Text(
@@ -341,7 +341,7 @@ class _MyWeekCalendarState extends State<MyWeekCalendar> {
                         style: AppTextStyles.mono(
                           size: 13,
                           weight: FontWeight.w700,
-                          color: i == app.todayIndex
+                          color: i == app.viewTodayIndex
                               ? AppColors.onPrimary
                               : AppColors.text,
                         ),
