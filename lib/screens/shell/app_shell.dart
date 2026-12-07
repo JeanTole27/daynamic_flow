@@ -5,11 +5,13 @@ import '../../state/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../chat/chat_list_screen.dart';
+import '../chat/chat_screen.dart';
 import '../home/employee_home_screen.dart';
 import '../home/manager_home_screen.dart';
 import '../login_screen.dart';
 import '../new_password_screen.dart';
 import '../more/more_screen.dart';
+import '../notifications/notifications_screen.dart';
 import '../profile/profile_screen.dart';
 import '../schedule/my_time_screen.dart';
 import '../team/team_screen.dart';
@@ -43,6 +45,31 @@ class AppShellState extends State<AppShell> {
 
   void goToTab(int index) => setState(() => _index = index);
 
+  /// Abre lo que corresponde a una notificación push tocada.
+  void _openPushTap() {
+    if (!mounted) return;
+    final app = AppScope.of(context);
+    final tap = app.takePendingPushTap();
+    if (tap == null) return;
+    final nav = Navigator.of(context);
+    if (tap.type == 'chat') {
+      final id = tap.threadId;
+      final thread = id == null ? null : app.threadById(id);
+      if (thread == null) {
+        goToTab(app.role == UserRole.manager ? 3 : 2);
+        return;
+      }
+      nav.push(
+        MaterialPageRoute(
+          builder: (_) =>
+              ChatScreen(threadKey: thread.id, title: app.threadTitle(thread)),
+        ),
+      );
+    } else {
+      nav.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -71,6 +98,13 @@ class AppShellState extends State<AppShell> {
       _index = 0;
     }
     _lastRole = app.role;
+
+    // Se tocó una notificación push: abrirla cuando ya hay datos.
+    if (app.pendingPushTap != null &&
+        !app.loadingData &&
+        !app.needsInviteAcceptance) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openPushTap());
+    }
 
     final tabs = isManager
         ? [

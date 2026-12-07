@@ -1,4 +1,4 @@
-package com.example.daynamic_flow
+package au.com.daynamic.flow
 
 import io.flutter.embedding.android.FlutterActivity
 

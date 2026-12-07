@@ -112,7 +112,8 @@ class AppStrings {
     'confirmCancelShift': 'Sí, cancelar turno',
     'keepShift': 'No, mantenerlo',
     'cancelShiftHint': 'Se le avisará a {name}. No se puede deshacer.',
-    'cancelShiftHintOpen': 'El turno se quitará de la semana. No se puede deshacer.',
+    'cancelShiftHintOpen':
+        'El turno se quitará de la semana. No se puede deshacer.',
     'shiftLocked': 'Este turno ya empezó: no se puede editar ni cancelar.',
     'clockFoot': 'Se registra la hora y la ubicación exactas.',
     'notWorking': 'Sin marcar',
@@ -181,7 +182,8 @@ class AppStrings {
     'noShiftNext24h': 'No tienes turnos en las próximas 24 h',
     'forgotPassword': '¿Olvidaste tu contraseña?',
     'resetTitle': 'Recuperar contraseña',
-    'resetSub': 'Escribe tu correo y te enviaremos un enlace para crear una nueva.',
+    'resetSub':
+        'Escribe tu correo y te enviaremos un enlace para crear una nueva.',
     'sendLink': 'Enviar enlace',
     'resetSentTitle': 'Revisa tu correo',
     'resetSentBody':
@@ -281,6 +283,16 @@ class AppStrings {
     'useMyLocationHint':
         'Hazlo parado en la puerta del sitio, o escribe las coordenadas.',
     'locating': 'Buscando ubicación…',
+    'pickOnMap': 'Elegir en el mapa',
+    'noLocationYet':
+        'Aún sin ubicación. Elígela en el mapa o usa tu ubicación estando '
+        'en el sitio.',
+    'searchAddressHint': 'Buscar dirección',
+    'addressNotFound':
+        'No encontramos esa dirección. Toca el punto en el mapa.',
+    'mapPickHint': 'Toca el mapa en la puerta del sitio.',
+    'useThisLocation': 'Usar esta ubicación',
+    'pushChannelName': 'Avisos de turnos',
     'gpsAccuracy': 'Ubicación tomada con precisión de ±{m} m',
     'latitude': 'Latitud',
     'longitude': 'Longitud',
@@ -377,8 +389,7 @@ class AppStrings {
     'err_invalid_email': 'Correo inválido',
     'err_invalid_name': 'Nombre inválido',
     'err_correction_note_required': 'Escribe el motivo de la corrección',
-    'err_invalid_entry_times':
-        'Revisa las horas: la salida debe ser después de la entrada, no en el futuro y máximo 24 h',
+    'err_invalid_entry_times': 'Revisa las horas: la salida debe ser después de la entrada, no en el futuro y máximo 24 h',
     'err_entry_not_found': 'Ese fichaje ya no existe',
     'err_delete_failed': 'No se pudo eliminar la cuenta. Intenta de nuevo.',
     'err_invite_not_found': 'Esa invitación ya no existe',
@@ -386,7 +397,8 @@ class AppStrings {
     'err_invalid_date': 'Elige una fecha de hoy en adelante',
     'err_reason_too_long': 'El motivo es demasiado largo (máx. 500 caracteres)',
     'err_already_requested': 'Ya enviaste esa solicitud',
-    'err_late_not_allowed': 'Solo puedes avisar para un turno de las próximas 24 h',
+    'err_late_not_allowed':
+        'Solo puedes avisar para un turno de las próximas 24 h',
     'err_export_failed': 'No se pudo generar el archivo',
     'err_shift_in_past': 'Elige una hora de inicio que aún no haya pasado',
     'err_shift_too_short': 'El turno debe durar al menos 15 minutos',
@@ -407,7 +419,8 @@ class AppStrings {
     'err_invite_failed': 'No se pudo enviar la invitación',
     'err_camera_unavailable': 'Cámara no disponible',
     // Break y entrada anticipada
-    'earlyClockInMsg': 'Entrada marcada antes de tu turno: tu gerente revisará ese tiempo',
+    'earlyClockInMsg':
+        'Entrada marcada antes de tu turno: tu gerente revisará ese tiempo',
     'breakStartedMsg': 'Break iniciado: 30 min',
     'breakEndedMsg': 'De vuelta al turno',
     'breakWarnMsg': 'Quedan 5 min de tu break (termina a las {time})',
@@ -425,11 +438,15 @@ class AppStrings {
     'breakTitle': 'Break · 30 min',
     'breakYouChoose': 'Tú eliges cuándo tomarlo',
     'startBreak': 'Iniciar break',
-    'breakHint': 'El turno se pausa. Te avisamos cuando queden 5 min y al terminar.',
+    'breakHint':
+        'El turno se pausa. Te avisamos cuando queden 5 min y al terminar.',
     'earlyPendingNotice': 'Entraste {n} min antes de tu turno. Avisamos a tu gerente; ese tiempo queda pendiente hasta que lo apruebe.',
-    'earlyApprovedNotice': 'Tu gerente aprobó tu entrada de las {time}. Cuenta desde esa hora.',
-    'earlyKeptNotice': 'Tu gerente mantuvo tu horario: cuenta desde las {time}.',
-    'earlyAdjustedNotice': 'Tu gerente ajustó tu entrada: cuenta desde las {time}.',
+    'earlyApprovedNotice':
+        'Tu gerente aprobó tu entrada de las {time}. Cuenta desde esa hora.',
+    'earlyKeptNotice':
+        'Tu gerente mantuvo tu horario: cuenta desde las {time}.',
+    'earlyAdjustedNotice':
+        'Tu gerente ajustó tu entrada: cuenta desde las {time}.',
     'ofHours': 'de {h}',
     'weekSummary': 'Esta semana',
     'hoursCounted': 'Contadas',
@@ -454,7 +471,8 @@ class AppStrings {
     'keepFromSub': 'El tiempo anterior no cuenta para pago ni factura.',
     'otherTime': 'Otra hora de inicio',
     'otherTimeSub': 'Elegir la hora a mano.',
-    'recordedHours': 'Se registran {h} (turno completo, sin el break de 30 min)',
+    'recordedHours':
+        'Se registran {h} (turno completo, sin el break de 30 min)',
     'confirmHours': 'Confirmar horas',
     'onBreakNow': 'En break',
     'earlyCardTitle': '{name} fichó {n} min antes',
@@ -575,8 +593,10 @@ class AppStrings {
     'confirmCancelShift': 'Yes, cancel shift',
     'keepShift': 'No, keep it',
     'cancelShiftHint': '{name} will be notified. This cannot be undone.',
-    'cancelShiftHintOpen': 'The shift will be removed from the week. This cannot be undone.',
-    'shiftLocked': 'This shift has started: it can no longer be edited or cancelled.',
+    'cancelShiftHintOpen':
+        'The shift will be removed from the week. This cannot be undone.',
+    'shiftLocked':
+        'This shift has started: it can no longer be edited or cancelled.',
     'clockFoot': 'Exact time and location are recorded.',
     'notWorking': 'Not clocked in',
     'working': 'On shift',
@@ -644,7 +664,8 @@ class AppStrings {
     'noShiftNext24h': 'You have no shifts in the next 24 h',
     'forgotPassword': 'Forgot your password?',
     'resetTitle': 'Reset password',
-    'resetSub': "Enter your email and we'll send you a link to create a new one.",
+    'resetSub':
+        "Enter your email and we'll send you a link to create a new one.",
     'sendLink': 'Send link',
     'resetSentTitle': 'Check your email',
     'resetSentBody':
@@ -743,6 +764,16 @@ class AppStrings {
     'useMyLocationHint':
         "Do it standing at the site's entrance, or type the coordinates.",
     'locating': 'Finding location…',
+    'pickOnMap': 'Pick on the map',
+    'noLocationYet':
+        'No location yet. Pick it on the map or use your location while '
+        'at the site.',
+    'searchAddressHint': 'Search address',
+    'addressNotFound':
+        "We couldn't find that address. Tap the spot on the map.",
+    'mapPickHint': "Tap the map at the site's entrance.",
+    'useThisLocation': 'Use this location',
+    'pushChannelName': 'Shift alerts',
     'gpsAccuracy': 'Location taken with ±{m} m accuracy',
     'latitude': 'Latitude',
     'longitude': 'Longitude',
@@ -835,16 +866,17 @@ class AppStrings {
     'err_invalid_email': 'Invalid email',
     'err_invalid_name': 'Invalid name',
     'err_correction_note_required': 'Enter the reason for the correction',
-    'err_invalid_entry_times':
-        'Check the times: out must be after in, not in the future and at most 24 h',
+    'err_invalid_entry_times': 'Check the times: out must be after in, not in the future and at most 24 h',
     'err_entry_not_found': 'That clock-in no longer exists',
     'err_delete_failed': 'The account could not be deleted. Try again.',
     'err_invite_not_found': 'That invitation no longer exists',
-    'err_invite_already_accepted': 'That person already accepted the invitation',
+    'err_invite_already_accepted':
+        'That person already accepted the invitation',
     'err_invalid_date': 'Pick today or a later date',
     'err_reason_too_long': 'The reason is too long (max 500 characters)',
     'err_already_requested': 'You already sent that request',
-    'err_late_not_allowed': 'You can only give notice for a shift in the next 24 h',
+    'err_late_not_allowed':
+        'You can only give notice for a shift in the next 24 h',
     'err_export_failed': 'Could not generate the file',
     'err_shift_in_past': 'Pick a start time that has not passed yet',
     'err_shift_too_short': 'A shift must last at least 15 minutes',
@@ -853,8 +885,7 @@ class AppStrings {
     'err_shift_not_found': 'That shift no longer exists',
     'err_invalid_site_name': 'Enter the site name',
     'err_invalid_address': 'The address is too long',
-    'err_invalid_coordinates':
-        'Invalid coordinates. Use your location or type latitude and longitude.',
+    'err_invalid_coordinates': 'Invalid coordinates. Use your location or type latitude and longitude.',
     'err_invalid_radius': 'Radius must be between 20 and 1000 m',
     'err_invalid_org_name': 'Enter the company name',
     'err_email_not_confirmed':
@@ -865,7 +896,8 @@ class AppStrings {
     'err_invite_failed': 'Could not send the invitation',
     'err_camera_unavailable': 'Camera unavailable',
     // Break and early clock-in
-    'earlyClockInMsg': 'Clocked in before your shift: your manager will review that time',
+    'earlyClockInMsg':
+        'Clocked in before your shift: your manager will review that time',
     'breakStartedMsg': 'Break started: 30 min',
     'breakEndedMsg': 'Back on shift',
     'breakWarnMsg': '5 min left on your break (ends at {time})',
@@ -883,11 +915,15 @@ class AppStrings {
     'breakTitle': 'Break · 30 min',
     'breakYouChoose': 'You choose when to take it',
     'startBreak': 'Start break',
-    'breakHint': 'Your shift pauses. We remind you at 5 min left and when it ends.',
+    'breakHint':
+        'Your shift pauses. We remind you at 5 min left and when it ends.',
     'earlyPendingNotice': 'You clocked in {n} min before your shift. Your manager was notified; that time is pending until they approve it.',
-    'earlyApprovedNotice': 'Your manager approved your {time} clock-in. It counts from then.',
-    'earlyKeptNotice': 'Your manager kept your schedule: it counts from {time}.',
-    'earlyAdjustedNotice': 'Your manager adjusted your clock-in: it counts from {time}.',
+    'earlyApprovedNotice':
+        'Your manager approved your {time} clock-in. It counts from then.',
+    'earlyKeptNotice':
+        'Your manager kept your schedule: it counts from {time}.',
+    'earlyAdjustedNotice':
+        'Your manager adjusted your clock-in: it counts from {time}.',
     'ofHours': 'of {h}',
     'weekSummary': 'This week',
     'hoursCounted': 'Counted',

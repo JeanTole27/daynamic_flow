@@ -51,6 +51,31 @@ del correo abra la app hay que configurar el deep link en Android/iOS y
 agregarlo en **Authentication → URL Configuration → Redirect URLs**
 (ver la guía de deep links de `supabase_flutter`).
 
+## 3b. Notificaciones push (opcional)
+
+`migrations/20261207000000_push_notifications.sql` crea `device_tokens`,
+llama a la Edge Function `send-push` por cada fila nueva en `notifications`
+y por cada mensaje de chat, y programa `send_due_reminders()` cada minuto
+(`pg_cron`): inicio de turno, fin de break y olvido de salida.
+
+```bash
+supabase functions deploy send-push --no-verify-jwt
+supabase secrets set PUSH_WEBHOOK_SECRET=<secreto aleatorio>
+supabase secrets set FCM_SERVICE_ACCOUNT=<JSON de la cuenta de servicio de Firebase, o en base64>
+```
+
+Y en el SQL editor, con el mismo secreto:
+
+```sql
+select vault.create_secret('https://<ref>.supabase.co/functions/v1/send-push', 'push_function_url');
+select vault.create_secret('<secreto aleatorio>', 'push_webhook_secret');
+```
+
+Sin esos dos valores en Vault no se envía nada. La app necesita además los
+valores `FIREBASE_*` en `env.json` (ver `env.example.json`); sin ellos
+funciona igual, sin push. Firebase se usa solo para Cloud Messaging (plan
+Spark, gratis).
+
 ## 4. Correr la app
 
 Copia `env.example.json` a `env.json` (está en `.gitignore`) y completa:

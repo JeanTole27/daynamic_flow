@@ -7,9 +7,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app.dart';
 import 'config/env.dart';
 import 'i18n/app_lang.dart';
+import 'i18n/app_strings.dart';
 import 'services/backend.dart';
 import 'services/device/geolocator_location_service.dart';
 import 'services/device/image_picker_photo_service.dart';
+import 'services/firebase/firebase_push_service.dart';
 import 'services/supabase/supabase_backend.dart';
 
 /// Clave del idioma elegido, guardado en el teléfono.
@@ -24,10 +26,6 @@ Future<void> main() async {
       url: Env.supabaseUrl,
       publishableKey: Env.supabasePublishableKey,
     );
-    backend = supabaseBackend(
-      Supabase.instance.client,
-      const GeolocatorLocationService(),
-    );
   }
 
   // El mismo almacenamiento que ya cargó Supabase para la sesión: leerlo aquí
@@ -37,6 +35,18 @@ Future<void> main() async {
     prefs.getString(_langKey),
     PlatformDispatcher.instance.locale,
   );
+
+  if (Env.hasSupabase) {
+    // Push solo si env.json trae la configuración de Firebase.
+    final push = await FirebasePushService.create(
+      channelName: AppStrings.of(lang)['pushChannelName'],
+    );
+    backend = supabaseBackend(
+      Supabase.instance.client,
+      const GeolocatorLocationService(),
+      push: push,
+    );
+  }
 
   runApp(
     TurnosApp(

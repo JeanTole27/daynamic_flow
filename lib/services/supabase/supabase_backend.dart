@@ -10,6 +10,7 @@ import '../backend.dart';
 import '../chat_service.dart';
 import '../device_services.dart';
 import '../notifications_repository.dart';
+import '../push_service.dart';
 import '../reports_service.dart';
 import '../shifts_repository.dart';
 import '../team_repository.dart';
@@ -18,7 +19,11 @@ import '../time_clock_service.dart';
 /// Implementación de [Backend] sobre Supabase. Toda la autorización la
 /// hacen las políticas RLS y las funciones de `supabase/migrations`: este
 /// código asume que cualquier llamada puede ser rechazada por el servidor.
-Backend supabaseBackend(SupabaseClient client, LocationService location) {
+Backend supabaseBackend(
+  SupabaseClient client,
+  LocationService location, {
+  PushService? push,
+}) {
   final ctx = _Ctx(client);
   return Backend(
     auth: _SupabaseAuth(ctx),
@@ -29,6 +34,7 @@ Backend supabaseBackend(SupabaseClient client, LocationService location) {
     notifications: _SupabaseNotifications(ctx),
     reports: _SupabaseReports(ctx),
     location: location,
+    push: push,
     changes: ctx.changes,
   );
 }
@@ -234,7 +240,10 @@ class _SupabaseAuth implements AuthService {
       throw const AppException('account_inactive');
     }
     final org = row['organizations'] as Map<String, dynamic>?;
-    return SessionUser(profile: profile, orgName: org?['name'] as String? ?? '');
+    return SessionUser(
+      profile: profile,
+      orgName: org?['name'] as String? ?? '',
+    );
   });
 
   @override
@@ -408,10 +417,7 @@ class _SupabaseTeam implements TeamRepository {
 
   @override
   Future<void> setSiteActive(String siteId, bool active) => guard(() async {
-    await ctx.client
-        .from('sites')
-        .update({'active': active})
-        .eq('id', siteId);
+    await ctx.client.from('sites').update({'active': active}).eq('id', siteId);
   });
 
   @override
@@ -491,15 +497,16 @@ class _SupabaseShifts implements ShiftsRepository {
   final _Ctx ctx;
 
   @override
-  Future<List<Shift>> fetchShifts(DateTime from, DateTime to) => guard(() async {
-    final rows = await ctx.client
-        .from('shifts')
-        .select()
-        .gte('starts_at', _iso(from))
-        .lt('starts_at', _iso(to))
-        .order('starts_at');
-    return rows.map(_shift).toList();
-  });
+  Future<List<Shift>> fetchShifts(DateTime from, DateTime to) =>
+      guard(() async {
+        final rows = await ctx.client
+            .from('shifts')
+            .select()
+            .gte('starts_at', _iso(from))
+            .lt('starts_at', _iso(to))
+            .order('starts_at');
+        return rows.map(_shift).toList();
+      });
 
   @override
   Future<Shift> createShift({
@@ -523,12 +530,13 @@ class _SupabaseShifts implements ShiftsRepository {
   });
 
   @override
-  Future<void> assignShift(String shiftId, String employeeId) => guard(() async {
-    await ctx.client
-        .from('shifts')
-        .update({'employee_id': employeeId})
-        .eq('id', shiftId);
-  });
+  Future<void> assignShift(String shiftId, String employeeId) =>
+      guard(() async {
+        await ctx.client
+            .from('shifts')
+            .update({'employee_id': employeeId})
+            .eq('id', shiftId);
+      });
 
   @override
   Future<void> updateShift({
@@ -594,17 +602,19 @@ class _SupabaseShifts implements ShiftsRepository {
       });
 
   @override
-  Future<void> requestDayOff(DateTime date, {String? reason}) =>
-      guard(() async {
-        await ctx.client.rpc(
-          'request_day_off',
-          params: {
-            'p_date':
-                '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
-            'p_reason': reason,
-          },
-        );
-      });
+  Future<void> requestDayOff(
+    DateTime date, {
+    String? reason,
+  }) => guard(() async {
+    await ctx.client.rpc(
+      'request_day_off',
+      params: {
+        'p_date':
+            '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+        'p_reason': reason,
+      },
+    );
+  });
 
   @override
   Future<void> notifyLate(String shiftId, {String? reason}) => guard(() async {
@@ -912,10 +922,7 @@ class _SupabaseChat implements ChatService {
 
   @override
   Future<void> markThreadRead(String threadId) => guard(() async {
-    await ctx.client.rpc(
-      'mark_thread_read',
-      params: {'p_thread_id': threadId},
-    );
+    await ctx.client.rpc('mark_thread_read', params: {'p_thread_id': threadId});
   });
 
   @override
@@ -996,6 +1003,20 @@ class _SupabaseNotifications implements NotificationsRepository {
       'new_messages': prefs[1],
       'forgot_clock_out': prefs[2],
     });
+  });
+
+  @override
+  Future<void> registerDevice(String token, String platform, String lang) =>
+      guard(() async {
+        await ctx.client.rpc(
+          'register_device',
+          params: {'p_token': token, 'p_platform': platform, 'p_lang': lang},
+        );
+      });
+
+  @override
+  Future<void> unregisterDevice(String token) => guard(() async {
+    await ctx.client.rpc('unregister_device', params: {'p_token': token});
   });
 }
 
